@@ -34,6 +34,71 @@ L'application actuelle est un **monolithe Laravel server-driven** : le serveur P
 | Authentification | Starter kit Livewire : session + cookie, middlewares `auth`, `guest`, `verified` |
 | Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags) |
 
+### 2.1 bis Focus sur la stack d'interface : Blade, Livewire 3 et Volt
+
+L'interface de l'application existante repose sur l'assemblage de trois technologies complémentaires de l'écosystème Laravel :
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ 1. Blade : Moteur de templating de base                     │
+│    (syntaxe @if, layouts, composants <x-...>)               │
+│                                                             │
+│   ┌───────────────────────────────────────────────────────┐ │
+│   │ 2. Livewire 3 : Couche de réactivité dynamique        │ │
+│   │    (requêtes AJAX /livewire/update, DOM morphing)     │ │
+│   │                                                       │ │
+│   │   ┌─────────────────────────────────────────────────┐ │ │
+│   │   │ 3. Volt : Format de composant mono-fichier      │ │ │
+│   │   │    (PHP + template Blade réunis dans 1 fichier) │ │ │
+│   │   └─────────────────────────────────────────────────┘ │ │
+│   └───────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
+```
+
+#### 1. Blade (Moteur de templating)
+* **Qu'est-ce que c'est ?** Le moteur de rendu HTML natif de Laravel. Les fichiers portent l'extension `.blade.php`.
+* **Fonctionnement :** Blade compile le balisage et les directives (`@if`, `@foreach`, `@auth`, `@error`) en code PHP pur mis en cache, ce qui offre d'excellentes performances d'affichage côté serveur.
+* **Fonctionnalités clés :**
+  * Héritage et agencement de pages : organisation par layouts et slots (ex. `<x-layouts.app>`, `{{ $slot }}`).
+  * Composants réutilisables d'affichage (ex. `<x-button>`, `<x-input-error>`).
+  * Échappement automatique des variables (`{{ $var }}`) pour protéger l'application contre les failles XSS.
+* **Dans Renote :** Blade sert de squelette global pour les pages (`resources/views/dashboard.blade.php`), les structures d'authentification (`resources/views/components/layouts/*`) et les composants graphiques purs.
+
+#### 2. Livewire 3 (Framework dynamique full-stack)
+* **Qu'est-ce que c'est ?** Un framework pour Laravel permettant de créer des interfaces réactives et dynamiques côté client (clics, validations instantanées, mises à jour en direct) **sans écrire de JavaScript métier**.
+* **Cycle de fonctionnement :**
+  1. **Rendu initial (SSR) :** Le composant est généré côté serveur en HTML classique et envoyé au navigateur, accompagné de la bibliothèque `livewire.js`.
+  2. **Interception des interactions :** Grâce à des attributs HTML spécifiques (`wire:model`, `wire:click`, `wire:submit`), `livewire.js` écoute les événements utilisateur.
+  3. **Appel réseau asynchrone :** Lors d'une action, `livewire.js` déclenche un appel `POST /livewire/update` en arrière-plan vers le serveur Laravel avec l'état courant du composant.
+  4. **Exécution PHP & Morphing :** Le serveur ré-instancie le composant PHP, exécute la méthode cible (ex. validation, ajout en base via Eloquent), ré-évalue la vue Blade et renvoie un diff HTML. Livewire met alors à jour uniquement les portions modifiées du DOM (morphing) sans recharger la page.
+* **Dans Renote (approche classique en 2 fichiers) :** 
+  * `Notes` : une classe PHP (`app/Livewire/Notes.php`) couplée à une vue Blade (`resources/views/livewire/notes.blade.php`).
+  * `TagForm` : une classe PHP (`app/Livewire/TagForm.php`) couplée à une vue Blade (`resources/views/livewire/tag-form.blade.php`).
+
+#### 3. Volt (Composants Livewire mono-fichier / Single-File Components)
+* **Qu'est-ce que c'est ?** Une extension officielle de Livewire (créée par Taylor Otwell et Nuno Maduro) qui permet de définir des composants Livewire **dans un seul et unique fichier** `.blade.php`, à la manière des Single File Components (SFC) de Vue.js ou Svelte.
+* **Fonctionnement dans le code :** Au lieu d'avoir une classe dans `app/Livewire/` et une vue dans `resources/views/livewire/`, Volt permet d'intégrer le bloc PHP en haut du fichier Blade, suivi immédiatement du HTML :
+  * Renote utilise l'API orientée objet de Volt (`new class extends Component { ... }`), visible par exemple dans `resources/views/livewire/auth/login.blade.php` ou `register.blade.php`.
+  * La logique d'authentification (`RateLimiter`, `Auth::attempt`, règles `#[Validate]`) et la vue HTML du formulaire cohabitent dans le même fichier.
+* **Avantages :** 
+  * Gain de rapidité pour le prototypage et les interfaces simples (pas de va-et-vient entre deux fichiers).
+  * Composants d'authentification et de paramètres très compacts fournis clé en main par le starter kit.
+* **Limites constatées dans le cadre de notre projet :**
+  * **Violation du principe de responsabilité unique (SRP) :** La persistance, la validation, le contrôle de flux et le balisage d'affichage sont fusionnés dans un fichier de vue.
+  * **Incompatibilité avec un client mobile :** La logique métier enfermée dans ces composants Volt est inaccessible pour une application React ou mobile sans la réécrire entièrement sous forme de contrôleurs et services API.
+
+---
+
+#### Synthèse comparative de la stack d'interface
+
+| Technologie | Rôle principal | Organisation des fichiers | Exécution | Cas d'usage dans Renote |
+|---|---|---|---|---|
+| **Blade** | Moteur de rendu HTML | Fichiers `.blade.php` purs | Serveur PHP (compilation statique en cache) | Layouts, menus, conteneurs de pages (`dashboard.blade.php`) |
+| **Livewire 3** | Réactivité sans JS | 2 fichiers : classe PHP (`app/Livewire/`) + vue (`resources/views/livewire/`) | Serveur + JavaScript navigateur (`livewire.js`, diffs DOM) | CRUD des notes (`Notes.php`) et ajout de tag (`TagForm.php`) |
+| **Volt** | Composants réactifs mono-fichier | 1 seul fichier `.blade.php` (PHP embarqué + balisage) | Identique à Livewire 3 (exécuté par le moteur Volt) | Authentification (`auth/*.blade.php`) et paramètres de compte (`settings/*.blade.php`) |
+
+
+
 ### 2.2 Cartographie des fichiers
 
 | Fichier / dossier | Rôle réel |
@@ -444,14 +509,16 @@ Ce plan est appliqué à l'étape 3, dans cet ordre : **routes et contrôleurs d
 | Composants Livewire `Notes`, `TagForm` et leurs vues | Étape 7, une fois remplacés par React |
 | Routes `/notes` et `/tags`, qui doublonnent `/dashboard` | Étape 7, quand le routage du front sera défini |
 
-### Hors périmètre (à discuter avec le mentor)
+### Hors périmètre et pistes d'améliorations futures (Backlog)
 
-| Sujet | Pourquoi on ne le traite pas maintenant |
-|---|---|
-| Rattacher les tags à un utilisateur | Changement de règle métier : aujourd'hui les tags sont communs, la spec demande de conserver les fonctionnalités |
-| Index unique sur `tags.name` et ordre des migrations | Modifier des migrations existantes touche les bases déjà créées |
-| Versionner l'API (`/api/v1`) | Un seul client pour l'instant. À prévoir avant de publier l'app mobile |
-| Pagination des notes | Volume faible. À ajouter si le nombre de notes grandit |
+Ces sujets ont été identifiés dès la phase de conception d'architecture. Bien qu'ils dépassent le périmètre strict de la consigne initiale (qui demande de conserver le comportement fonctionnel exact), ils constituent des **bonnes pratiques indispensables** à intégrer dans les prochaines évolutions de Renote :
+
+| Sujet | Statut actuel (Hors périmètre) | Pourquoi c'est une amélioration clé à prévoir | Implémentation cible recommandée |
+|---|---|---|---|
+| **Versionner l'API (`/api/v1`)** | Non implémenté : routes déclarées en `/api/*` directes selon la consigne, un seul client web en phase de refonte. | **Indispensable dès la publication de l'application mobile** : contrairement à un front web que l'on met à jour instantanément pour tout le monde, les utilisateurs mobiles ne mettent pas tous à jour leur application en même temps. Un préfixe `/v1` permet de faire évoluer le contrat d'API (ex. une `/v2`) sans casser les anciennes versions mobiles encore en circulation (*Breaking Changes*). | Préfixer les groupes de routes dans `routes/api.php` via `Route::prefix('v1')` et organiser les contrôleurs sous `App\Http\Controllers\Api\V1`. |
+| **Pagination des notes** | Non implémenté : volume de données faible en développement, l'application historique chargeait toutes les notes sans découpage. | **Vital pour les performances et la scalabilité** : si un utilisateur accumule des centaines ou milliers de notes, charger la liste complète d'un seul coup sature la mémoire du serveur, consomme inutilement le forfait 4G/5G du mobile et fige le rendu du front. | Remplacer `->get()` par `->paginate(15)` ou `->cursorPaginate(15)` dans `NoteService`, et inclure les métadonnées de pagination (`current_page`, `next_page_url`, `total`) dans `NoteResource`. Permettra un défilement infini (*infinite scroll*) côté React et mobile. |
+| **Rattacher les tags à un utilisateur** | Non implémenté : les tags sont actuellement partagés entre tous les utilisateurs, la spécification demandant de conserver les fonctionnalités existantes. | Confidentialité et personnalisation : évite qu'un utilisateur ne pollue la liste de tags des autres ou n'expose ses thématiques de notes personnelles. | Ajouter une colonne `user_id` (clé étrangère) sur la table `tags` et filtrer les requêtes de tags par utilisateur connecté dans `TagService`. |
+| **Index unique sur `tags.name` et ordre des migrations** | Non implémenté : modifier les anciennes migrations altérerait les bases SQLite existantes sans apporter de valeur fonctionnelle immédiate. | Intégrité des données au niveau du SGBD : garantit l'absence stricte de doublons même en cas d'appels API concurrents. | Créer une nouvelle migration corrective ajoutant une contrainte d'unicité `unique(['user_id', 'name'])`. |
 
 *Écart front-end : à compléter (étape 5).*
 
