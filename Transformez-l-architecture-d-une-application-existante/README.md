@@ -157,7 +157,7 @@ Ce projet met en pratique la transition d'un code legacy sujet aux anti-patterns
 
 | Lettre | Principe | Définition simple | Application dans ce projet |
 |---|---|---|---|
-| **S** | **Single Responsibility** *(Responsabilité unique)* | Une classe ne doit avoir qu'une seule raison de changer. | Découpage net : `NoteController` (gère la requête HTTP), `StoreNoteRequest` (valide), `NoteService` (traite la logique), `NoteResource` (formate le JSON). L'ancien `Notes.php` faisait tout en même temps. |
+| **S** | **Single Responsibility** *(Responsabilité unique)* | Une classe ne doit avoir qu'une seule raison de changer. | Découpage net : `NoteController` (gère la requête HTTP), `NoteRequest` (valide), `NoteService` (traite la logique), `NoteResource` (formate le JSON). L'ancien `Notes.php` faisait tout en même temps. |
 | **O** | **Open / Closed** *(Ouvert / Fermé)* | Ouvert à l'extension, fermé à la modification. | Possibilité d'ajouter un nouveau type de stockage, d'authentification ou de notification sans devoir modifier le code déjà testé et fonctionnel. |
 | **L** | **Liskov Substitution** *(Substitution de Liskov)* | Une sous-classe ou implémentation doit pouvoir remplacer sa classe parente sans casser le système. | Si on remplace `NoteService` par un service de mock pour les tests (ex: `FakeNoteService`), le contrôleur fonctionne à l'identique car ils partagent le même contrat. |
 | **I** | **Interface Segregation** *(Ségrégation des interfaces)* | Préférer plusieurs interfaces petites et ciblées plutôt qu'une grosse interface "fourre-tout". | Définir des contrats précis (`NoteServiceInterface`, `TagServiceInterface`) pour ne pas forcer une classe à implémenter des méthodes dont elle n'a pas l'utilité. |
@@ -300,11 +300,17 @@ Le détail (exemples JSON, signification des codes) est dans [docs/architecture.
 
 ## Tests
 
+Les pages chargent Vite : lancer d'abord le build front, sinon 8 tests échouent (« Vite manifest not found »).
+
+```bash
+npm run build
+```
+
 ```bash
 php artisan test
 ```
 
-**Résultat actuel :** 27 tests passent (64 assertions). Ils couvrent l'authentification et les paramètres du compte, **pas** les notes ni les tags.
+**Couverture :** 27 tests sur l'authentification et les paramètres du compte, **pas** sur les notes ni les tags. Sans `npm run build`, 8 échouent (19 réussis, 63 assertions) ; le résultat avec build reste à confirmer.
 
 **Couverture :** pas encore mesurée. Il faut une extension de couverture (Xdebug ou PCOV), qui n'est pas installée par défaut avec PHP via Homebrew.
 

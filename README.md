@@ -15,7 +15,7 @@ Ce projet met en pratique la transition d'un code legacy sujet aux anti-patterns
 
 | Lettre | Principe | Définition simple | Application dans ce projet |
 |---|---|---|---|
-| **S** | **Single Responsibility** *(Responsabilité unique)* | Une classe ne doit avoir qu'une seule raison de changer. | Découpage net : `NoteController` (requête HTTP), `StoreNoteRequest` (validation), `NoteService` (métier), `NoteResource` (JSON). L'ancien composant `Notes.php` faisait tout à la fois. |
+| **S** | **Single Responsibility** *(Responsabilité unique)* | Une classe ne doit avoir qu'une seule raison de changer. | Découpage net : `NoteController` (requête HTTP), `NoteRequest` (validation), `NoteService` (métier), `NoteResource` (JSON). L'ancien composant `Notes.php` faisait tout à la fois. |
 | **O** | **Open / Closed** *(Ouvert / Fermé)* | Ouvert à l'extension, fermé à la modification. | Possibilité d'ajouter des fonctionnalités (nouveau type de stockage ou export) sans modifier le code existant déjà validé. |
 | **L** | **Liskov Substitution** *(Substitution de Liskov)* | Une sous-classe ou implémentation doit pouvoir remplacer sa classe parente sans casser le système. | Pouvoir substituer `NoteService` par un mock/fake de test (`FakeNoteService`) respectant la même interface sans modifier le contrôleur. |
 | **I** | **Interface Segregation** *(Ségrégation des interfaces)* | Préférer plusieurs interfaces petites et ciblées plutôt qu'une grosse interface "fourre-tout". | Définir des contrats précis (`NoteServiceInterface`, `TagServiceInterface`) sans forcer une classe à implémenter des méthodes inutiles. |

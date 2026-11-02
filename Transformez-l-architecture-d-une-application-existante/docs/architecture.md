@@ -18,6 +18,57 @@ L'application actuelle est un **monolithe Laravel server-driven** : le serveur P
 
 *À compléter à la fin de la refonte : résumé de ce qui a été effectivement réalisé.*
 
+### 1.1 Besoins utilisateurs
+
+Deux acteurs : le **visiteur** (non connecté), qui ne peut que se connecter, et l'**utilisateur connecté**, qui gère ses notes et les tags. Le périmètre est celui de l'API cible : l'inscription, la réinitialisation du mot de passe et les réglages du profil ne sont pas couverts par les endpoints REST.
+
+#### Diagramme des cas d'usage
+
+```mermaid
+flowchart LR
+    V(["Visiteur"])
+    U(["Utilisateur connecté"])
+
+    subgraph SYS["Renote (API REST)"]
+        UC1(["Se connecter"])
+        UC2(["Se déconnecter"])
+        UC3(["Consulter mes notes"])
+        UC4(["Créer une note"])
+        UC5(["Modifier une note"])
+        UC6(["Supprimer une note"])
+        UC7(["Consulter les tags"])
+        UC8(["Créer un tag"])
+    end
+
+    V --> UC1
+    U --> UC2
+    U --> UC3
+    U --> UC4
+    U --> UC5
+    U --> UC6
+    U --> UC7
+    U --> UC8
+    UC4 -. "«include»" .-> UC7
+    UC5 -. "«include»" .-> UC7
+```
+
+**Lecture :** créer ou modifier une note suppose de choisir un tag existant, d'où la dépendance « include » vers la consultation des tags. Le visiteur devient utilisateur connecté une fois `Se connecter` réussi.
+
+#### User stories
+
+| ID | En tant qu'utilisateur, je veux… | afin de… | Critères d'acceptation | Endpoint | Existant ou nouveau |
+|---|---|---|---|---|---|
+| US1 | me connecter avec mon e-mail et mon mot de passe | accéder à mes notes depuis le web ou un mobile | Identifiants valides : jeton ou session. Identifiants faux : 422. Plus de 5 essais : 429 | `POST /api/login` | Existant (Livewire), exposé en API |
+| US2 | me déconnecter | fermer ma session en sécurité | Le jeton courant est révoqué, il ne fonctionne plus ensuite (401) | `POST /api/logout` | Existant, exposé en API |
+| US3 | consulter mes notes, de la plus récente à la plus ancienne, avec leur tag | retrouver ce que j'ai écrit | Seules mes notes sont renvoyées, jamais celles d'un autre utilisateur | `GET /api/notes` | Existant, exposé en API |
+| US4 | créer une note en choisissant un tag | classer mes idées dès leur saisie | `text` requis, `tag_id` requis et existant, sinon 422. Réponse 201 avec la note créée | `POST /api/notes` | Existant, exposé en API |
+| US5 | modifier le texte ou le tag d'une de mes notes | corriger ou reclasser sans la recréer | Mêmes règles que US4. Note d'un autre utilisateur ou inexistante : 404 | `PUT /api/notes/{id}` | **Nouveau** (absent de l'interface Livewire) |
+| US6 | supprimer une de mes notes | garder une liste propre | Réponse 200 avec `data: null`. Note d'un autre utilisateur ou inexistante : 404 | `DELETE /api/notes/{id}` | Existant, exposé en API |
+| US7 | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/tags` | Existant, exposé en API |
+| US8 | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/tags` | Existant, exposé en API |
+
+Toutes les stories sauf US1 exigent d'être connecté : sans session ni jeton valide, l'API répond 401.
+
 ---
 
 ## 2. Architecture de base
@@ -32,9 +83,9 @@ L'application actuelle est un **monolithe Laravel server-driven** : le serveur P
 | ORM | Eloquent |
 | Base de données | SQLite (fichier `database/database.sqlite`) |
 | Authentification | Starter kit Livewire : session + cookie, middlewares `auth`, `guest`, `verified` |
-| Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags) |
+| Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags). Les pages qui chargent Vite exigent un `npm run build` préalable, sinon 8 tests échouent (manifeste introuvable) |
 
-### 2.1 bis Focus sur la stack d'interface : Blade, Livewire 3 et Volt
+### 2.2 Focus sur la stack d'interface : Blade, Livewire 3 et Volt
 
 L'interface de l'application existante repose sur l'assemblage de trois technologies complémentaires de l'écosystème Laravel :
 
@@ -99,7 +150,7 @@ L'interface de l'application existante repose sur l'assemblage de trois technolo
 
 
 
-### 2.2 Cartographie des fichiers
+### 2.3 Cartographie des fichiers
 
 | Fichier / dossier | Rôle réel |
 |---|---|
@@ -127,7 +178,7 @@ L'interface de l'application existante repose sur l'assemblage de trois technolo
 | `config/*.php` | Configuration du framework (base, session, auth, mail…), alimentée par `.env` |
 | `routes/console.php` | Commande Artisan d'exemple (`inspire`), sans lien avec le métier |
 
-### 2.2 bis Validations côté serveur
+### 2.4 Validations côté serveur
 
 Toutes les validations existent bien côté serveur, mais chacune est écrite **dans le composant d'interface** concerné :
 
@@ -143,7 +194,7 @@ Toutes les validations existent bien côté serveur, mais chacune est écrite **
 
 À noter : la vue `notes.blade.php` n'affiche **aucun message d'erreur** (`@error` absent). Si on valide une note vide, le serveur la refuse, mais l'utilisateur ne voit rien.
 
-### 2.3 Diagramme de composants
+### 2.5 Diagramme de composants
 
 ```mermaid
 flowchart LR
@@ -184,7 +235,56 @@ flowchart LR
 
 **Lecture :** le navigateur charge une page HTML. Ensuite, chaque clic (ajout ou suppression) envoie un `POST /livewire/update`. Le composant PHP exécute la logique, interroge la base via Eloquent puis renvoie le HTML mis à jour. Aucune donnée métier ne circule en JSON exploitable par un autre client.
 
-### 2.4 Parcours d'une action : « Ajouter une note »
+### 2.6 Modèle de données
+
+La base est SQLite et ses tables métier ne changent pas pendant la refonte : seul Sanctum ajoutera la table `personal_access_tokens` pour les jetons. Le schéma ci-dessous est lu dans les migrations et ne montre que les tables métier (hors `sessions`, `password_reset_tokens`, `cache` et `jobs`, qui sont des tables techniques de Laravel).
+
+```mermaid
+erDiagram
+    users ||--o{ notes : "possède"
+    tags ||--o{ notes : "classe"
+
+    users {
+        bigint id PK
+        string name
+        string email UK
+        timestamp email_verified_at "nullable"
+        string password
+        string remember_token "nullable"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    tags {
+        bigint id PK
+        text name
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    notes {
+        bigint id PK
+        bigint user_id FK
+        bigint tag_id FK
+        text text
+        timestamp created_at
+        timestamp updated_at
+    }
+```
+
+| Relation | Cardinalité | Règle | Eloquent |
+|---|---|---|---|
+| `users` → `notes` | 1 à N | Une note appartient à un seul utilisateur, supprimer l'utilisateur supprime ses notes (`onDelete('cascade')`) | `Note::user()` (`belongsTo`) |
+| `tags` → `notes` | 1 à N | Une note a exactement un tag, supprimer un tag supprime toutes les notes qui l'utilisent (`onDelete('cascade')`) | `Note::tag()` et `Tag::notes()` |
+
+Points à connaître :
+
+- **Les tags sont globaux** : `tags` n'a pas de `user_id`, tous les utilisateurs partagent la même liste. C'est pour cela que `GET /api/tags` ne filtre pas, alors que `GET /api/notes` filtre sur l'utilisateur connecté.
+- **L'unicité du nom de tag n'est garantie que par la validation** (règle `unique` de `TagForm.php`), pas par un index en base. Deux requêtes simultanées pourraient donc créer un doublon.
+- **`tags.name` est de type `text`** alors que la validation limite à 50 caractères : la limite est applicative, pas portée par le schéma.
+- Aucun endpoint ne supprime un tag, ce qui évite la suppression en cascade des notes d'autres utilisateurs.
+
+### 2.7 Parcours d'une action : « Ajouter une note »
 
 ```mermaid
 sequenceDiagram
@@ -203,7 +303,7 @@ sequenceDiagram
     N-->>B: HTML du composant re-rendu + message « Note added. »
 ```
 
-### 2.5 Problèmes détectés
+### 2.8 Problèmes détectés
 
 | # | Problème | Où | Principe concerné |
 |---|---|---|---|
@@ -223,7 +323,7 @@ sequenceDiagram
 | 14 | **Même clé flash `message`** lue par les deux composants : risque d'afficher le message d'un composant dans l'autre | `Notes.php`, `TagForm.php` | Couplage implicite |
 | 15 | **Erreurs de validation invisibles** dans le formulaire de note : le serveur refuse, l'utilisateur ne voit rien | `notes.blade.php` | Retour utilisateur |
 
-### 2.6 Avantages de l'architecture actuelle
+### 2.9 Avantages de l'architecture actuelle
 
 | Avantage | Pourquoi |
 |---|---|
@@ -234,7 +334,7 @@ sequenceDiagram
 | ORM clair | Eloquent et les relations `belongsTo` / `hasMany` rendent l'accès aux données lisible |
 | Rendu serveur | La page arrive déjà remplie (bon pour le référencement et pour les terminaux peu puissants) |
 
-### 2.7 Dans quelles situations cette architecture est-elle avantageuse ?
+### 2.10 Dans quelles situations cette architecture est-elle avantageuse ?
 
 - Une **application uniquement web**, sans mobile ni partenaire externe.
 - Une **petite équipe** ou un développeur seul, à l'aise en PHP.
@@ -518,7 +618,7 @@ Ces sujets ont été identifiés dès la phase de conception d'architecture. Bie
 | **Versionner l'API (`/api/v1`)** | Non implémenté : routes déclarées en `/api/*` directes selon la consigne, un seul client web en phase de refonte. | **Indispensable dès la publication de l'application mobile** : contrairement à un front web que l'on met à jour instantanément pour tout le monde, les utilisateurs mobiles ne mettent pas tous à jour leur application en même temps. Un préfixe `/v1` permet de faire évoluer le contrat d'API (ex. une `/v2`) sans casser les anciennes versions mobiles encore en circulation (*Breaking Changes*). | Préfixer les groupes de routes dans `routes/api.php` via `Route::prefix('v1')` et organiser les contrôleurs sous `App\Http\Controllers\Api\V1`. |
 | **Pagination des notes** | Non implémenté : volume de données faible en développement, l'application historique chargeait toutes les notes sans découpage. | **Vital pour les performances et la scalabilité** : si un utilisateur accumule des centaines ou milliers de notes, charger la liste complète d'un seul coup sature la mémoire du serveur, consomme inutilement le forfait 4G/5G du mobile et fige le rendu du front. | Remplacer `->get()` par `->paginate(15)` ou `->cursorPaginate(15)` dans `NoteService`, et inclure les métadonnées de pagination (`current_page`, `next_page_url`, `total`) dans `NoteResource`. Permettra un défilement infini (*infinite scroll*) côté React et mobile. |
 | **Rattacher les tags à un utilisateur** | Non implémenté : les tags sont actuellement partagés entre tous les utilisateurs, la spécification demandant de conserver les fonctionnalités existantes. | Confidentialité et personnalisation : évite qu'un utilisateur ne pollue la liste de tags des autres ou n'expose ses thématiques de notes personnelles. | Ajouter une colonne `user_id` (clé étrangère) sur la table `tags` et filtrer les requêtes de tags par utilisateur connecté dans `TagService`. |
-| **Index unique sur `tags.name` et ordre des migrations** | Non implémenté : modifier les anciennes migrations altérerait les bases SQLite existantes sans apporter de valeur fonctionnelle immédiate. | Intégrité des données au niveau du SGBD : garantit l'absence stricte de doublons même en cas d'appels API concurrents. | Créer une nouvelle migration corrective ajoutant une contrainte d'unicité `unique(['user_id', 'name'])`. |
+| **Index unique sur `tags.name` et ordre des migrations** | Non implémenté : modifier les anciennes migrations altérerait les bases SQLite existantes sans apporter de valeur fonctionnelle immédiate. | Intégrité des données au niveau du SGBD : garantit l'absence stricte de doublons même en cas d'appels API concurrents. | Créer une nouvelle migration corrective ajoutant une contrainte d'unicité : `unique('name')` tant que les tags restent globaux, `unique(['user_id', 'name'])` une fois rattachés à un utilisateur (ligne précédente). |
 
 *Écart front-end : à compléter (étape 5).*
 
