@@ -2,7 +2,7 @@
 
 Cette documentation décrit les choix d'architecture de la refonte de Renote ainsi que les spécifications de l'API REST.
 
-> État : étapes 1 et 2 terminées (analyse de l'existant, plan de l'architecture back-end MVC et des endpoints REST). Le code n'est pas encore modifié. Les sections marquées « à compléter » seront rédigées aux étapes suivantes.
+> État : étapes 1 à 3 terminées (analyse de l'existant, plan, puis back-end refactorisé en MVC + SOLID avec l'API REST, testée). Les sections marquées « à compléter » concernent le front-end et seront rédigées aux étapes suivantes.
 
 ---
 
@@ -38,6 +38,7 @@ flowchart LR
         UC6(["Supprimer une note"])
         UC7(["Consulter les tags"])
         UC8(["Créer un tag"])
+        UC9(["Consulter mon profil"])
     end
 
     V --> UC1
@@ -48,6 +49,7 @@ flowchart LR
     U --> UC6
     U --> UC7
     U --> UC8
+    U --> UC9
     UC4 -. "«include»" .-> UC7
     UC5 -. "«include»" .-> UC7
 ```
@@ -56,16 +58,17 @@ flowchart LR
 
 #### User stories
 
-| ID | En tant qu'utilisateur, je veux… | afin de… | Critères d'acceptation | Endpoint | Existant ou nouveau |
-|---|---|---|---|---|---|
-| US1 | me connecter avec mon e-mail et mon mot de passe | accéder à mes notes depuis le web ou un mobile | Identifiants valides : jeton ou session. Identifiants faux : 422. Plus de 5 essais : 429 | `POST /api/login` | Existant (Livewire), exposé en API |
-| US2 | me déconnecter | fermer ma session en sécurité | Le jeton courant est révoqué, il ne fonctionne plus ensuite (401) | `POST /api/logout` | Existant, exposé en API |
-| US3 | consulter mes notes, de la plus récente à la plus ancienne, avec leur tag | retrouver ce que j'ai écrit | Seules mes notes sont renvoyées, jamais celles d'un autre utilisateur | `GET /api/notes` | Existant, exposé en API |
-| US4 | créer une note en choisissant un tag | classer mes idées dès leur saisie | `text` requis, `tag_id` requis et existant, sinon 422. Réponse 201 avec la note créée | `POST /api/notes` | Existant, exposé en API |
-| US5 | modifier le texte ou le tag d'une de mes notes | corriger ou reclasser sans la recréer | Mêmes règles que US4. Note d'un autre utilisateur ou inexistante : 404 | `PUT /api/notes/{id}` | **Nouveau** (absent de l'interface Livewire) |
-| US6 | supprimer une de mes notes | garder une liste propre | Réponse 200 avec `data: null`. Note d'un autre utilisateur ou inexistante : 404 | `DELETE /api/notes/{id}` | Existant, exposé en API |
-| US7 | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/tags` | Existant, exposé en API |
-| US8 | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/tags` | Existant, exposé en API |
+| ID | En tant que… | je veux… | afin de… | Critères d'acceptation | Endpoint | Existant ou nouveau |
+|---|---|---|---|---|---|---|
+| US1 | visiteur | me connecter avec mon e-mail et mon mot de passe | accéder à mes notes depuis le web ou un mobile | Identifiants valides : jeton ou session. Identifiants faux : 422. Plus de 5 essais : 429 | `POST /api/login` | Existant (Livewire), exposé en API |
+| US2 | utilisateur connecté | me déconnecter | fermer ma session en sécurité | Le jeton courant est révoqué, il ne fonctionne plus ensuite (401) | `POST /api/logout` | Existant, exposé en API |
+| US3 | utilisateur connecté | consulter mes notes, de la plus récente à la plus ancienne, avec leur tag | retrouver ce que j'ai écrit | Seules mes notes sont renvoyées, jamais celles d'un autre utilisateur | `GET /api/notes` | Existant, exposé en API |
+| US4 | utilisateur connecté | créer une note en choisissant un tag | classer mes idées dès leur saisie | `text` requis, `tag_id` requis et existant, sinon 422. Réponse 201 avec la note créée | `POST /api/notes` | Existant, exposé en API |
+| US5 | utilisateur connecté | modifier le texte ou le tag d'une de mes notes | corriger ou reclasser sans la recréer | Mêmes règles que US4. Note d'un autre utilisateur ou inexistante : 404 | `PUT /api/notes/{id}` | **Nouveau** (absent de l'interface Livewire) |
+| US6 | utilisateur connecté | supprimer une de mes notes | garder une liste propre | Réponse 200 avec `data: null`. Note d'un autre utilisateur ou inexistante : 404 | `DELETE /api/notes/{id}` | Existant, exposé en API |
+| US7 | utilisateur connecté | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/tags` | Existant, exposé en API |
+| US8 | utilisateur connecté | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/tags` | Existant, exposé en API |
+| US9 | utilisateur connecté | consulter mon profil (nom, e-mail) | savoir avec quel compte je suis connecté et vérifier que mon jeton est valide | Réponse 200 avec `id`, `name`, `email`, jamais le mot de passe. Sans session ni jeton : 401 | `GET /api/user` | **Nouveau** (n'existe pas en Livewire) |
 
 Toutes les stories sauf US1 exigent d'être connecté : sans session ni jeton valide, l'API répond 401.
 
@@ -83,7 +86,7 @@ Toutes les stories sauf US1 exigent d'être connecté : sans session ni jeton va
 | ORM | Eloquent |
 | Base de données | SQLite (fichier `database/database.sqlite`) |
 | Authentification | Starter kit Livewire : session + cookie, middlewares `auth`, `guest`, `verified` |
-| Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags). Les pages qui chargent Vite exigent un `npm run build` préalable, sinon 8 tests échouent (manifeste introuvable) |
+| Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags à l'état initial ; 62 tests après l'étape 3, dont 35 sur l'API). Les pages qui chargent Vite exigent un `npm run build` préalable, sinon 8 tests échouent (manifeste introuvable) |
 
 ### 2.2 Focus sur la stack d'interface : Blade, Livewire 3 et Volt
 
@@ -154,7 +157,7 @@ L'interface de l'application existante repose sur l'assemblage de trois technolo
 
 | Fichier / dossier | Rôle réel |
 |---|---|
-| `routes/web.php` | Routes de pages : `/`, `/dashboard`, `/settings/*`, `/notes`, `/tags`. `/notes` et `/tags` affichent la même vue que `/dashboard`. Le fichier importe `App\Http\Controllers\NoteController`, une classe qui n'existe pas |
+| `routes/web.php` | Routes de pages : `/`, `/dashboard`, `/settings/*`, `/notes`, `/tags`. `/notes` et `/tags` affichent la même vue que `/dashboard`. Le fichier importait `App\Http\Controllers\NoteController`, une classe inexistante (import retiré à l'étape 3) |
 | `routes/auth.php` | Routes d'authentification (login, register, mot de passe oublié, vérification d'e-mail, logout) |
 | `bootstrap/app.php` | Déclare les routes web, console et `/up`. Aucune route API n'est déclarée |
 | `app/Livewire/Notes.php` | Composant qui **concentre tout le CRUD des notes** : chargement des tags, requêtes Eloquent, filtre par utilisateur, validation, création, suppression, message flash, choix de la vue |
@@ -168,7 +171,7 @@ L'interface de l'application existante repose sur l'assemblage de trois technolo
 | `app/Http/Controllers/Auth/VerifyEmailController.php` | Seul vrai contrôleur : valide le lien de vérification de l'e-mail |
 | `app/Models/User.php`, `Note.php`, `Tag.php` | Modèles Eloquent. Relations : `Note belongsTo User` et `Note belongsTo Tag`, `Tag hasMany Note` |
 | `database/migrations/*` | Tables `users`, `sessions`, `password_reset_tokens`, `cache`, `jobs`, `notes`, `tags` |
-| `database/factories/*`, `database/seeders/DatabaseSeeder.php` | Données de test. Le seeder plante : il manque les `use` de `Tag` et `Note` |
+| `database/factories/*`, `database/seeders/DatabaseSeeder.php` | Données de test. Le seeder plantait faute des `use` de `Tag` et `Note` (corrigé à l'étape 3) |
 | `app/Providers/VoltServiceProvider.php` | Indique à Volt les dossiers où se trouvent ses composants |
 | `resources/views/components/layouts/*` | Gabarits Blade (sidebar, header, pages d'authentification) |
 | `resources/views/partials/head.blade.php` | Inclusion indirecte présente dans chaque page : balises meta, polices, chargement des assets Vite (`@vite`) et du thème Flux |
@@ -305,23 +308,23 @@ sequenceDiagram
 
 ### 2.8 Problèmes détectés
 
-| # | Problème | Où | Principe concerné |
-|---|---|---|---|
-| 1 | **Logique métier mêlée à l'affichage** : un même composant valide, interroge la base, enregistre, gère les messages et choisit la vue | `Notes.php`, `TagForm.php`, composants Volt | S de SOLID (responsabilité unique) |
-| 2 | **Aucune API** : les données ne sortent qu'en HTML, impossible de les servir à une app mobile ou à un service externe | Toute l'application | Objectif de la refonte |
-| 3 | **Couplage fort** : appels statiques directs `Note::`, `Tag::`, `Auth::`, sans abstraction ni injection | `Notes.php`, `TagForm.php` | D de SOLID (inversion des dépendances), T de STUPID |
-| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID |
-| 5 | **Duplication** : `Tag::all()` dans `mount()` et `\App\Models\Tag::all()` dans `refreshTags()`. Les routes `/notes` et `/tags` doublonnent `/dashboard` | `Notes.php`, `routes/web.php` | D de STUPID |
-| 6 | **Pas de vrais contrôleurs MVC** : les composants Livewire jouent à la fois le rôle de contrôleur et de vue | `app/Livewire` | MVC |
-| 7 | **Code mort ou cassé** : import de `NoteController` (inexistant), seeder qui plante, liens de la sidebar vers le dépôt du starter kit | `routes/web.php`, `DatabaseSeeder.php`, `sidebar.blade.php` | Maintenabilité |
-| 8 | **Validation dispersée** : règles déclarées dans chaque composant (`$rules`, attributs `#[Validate]`), non réutilisables par une API | Composants Livewire et Volt | Duplication future |
-| 9 | **Suppression silencieuse** : supprimer une note qui n'appartient pas à l'utilisateur ne fait rien et ne renvoie aucune erreur | `Notes::delete()` | Codes d'erreur explicites |
-| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données |
-| 11 | **Ordre des migrations** : `notes` (clé étrangère vers `tags`) est créée avant `tags`. Ça passe sur SQLite, mais ça échouerait sur MySQL | `database/migrations` | Portabilité |
-| 12 | **Suppression en cascade** : supprimer un tag supprimerait toutes les notes liées | Migration `notes` (`onDelete('cascade')`) | Règle métier à confirmer |
-| 13 | **Pas de pagination** : toutes les notes sont chargées d'un coup | `Notes::loadNotes()` | Performance future |
-| 14 | **Même clé flash `message`** lue par les deux composants : risque d'afficher le message d'un composant dans l'autre | `Notes.php`, `TagForm.php` | Couplage implicite |
-| 15 | **Erreurs de validation invisibles** dans le formulaire de note : le serveur refuse, l'utilisateur ne voit rien | `notes.blade.php` | Retour utilisateur |
+| # | Problème | Où | Principe concerné | Statut à la fin de l'étape 3 |
+|---|---|---|---|---|
+| 1 | **Logique métier mêlée à l'affichage** : un même composant valide, interroge la base, enregistre, gère les messages et choisit la vue | `Notes.php`, `TagForm.php`, composants Volt | S de SOLID (responsabilité unique) | ✅ Résolu (étape 3) : la logique est dans `NoteService` et `TagService`, Livewire délègue |
+| 2 | **Aucune API** : les données ne sortent qu'en HTML, impossible de les servir à une app mobile ou à un service externe | Toute l'application | Objectif de la refonte | ✅ Résolu (étape 3) : API REST sous `/api` |
+| 3 | **Couplage fort** : appels statiques directs `Note::`, `Tag::`, `Auth::`, sans abstraction ni injection | `Notes.php`, `TagForm.php` | D de SOLID (inversion des dépendances), T de STUPID | ✅ Résolu pour les services et contrôleurs (injection d'interfaces). Reste `Auth::user()` à la frontière de Livewire et `User::where` dans `AuthService` |
+| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID | ✅ Résolu côté API (35 tests dans `tests/Feature/Api`). Pas de test permanent des composants Livewire |
+| 5 | **Duplication** : `Tag::all()` dans `mount()` et `\App\Models\Tag::all()` dans `refreshTags()`. Les routes `/notes` et `/tags` doublonnent `/dashboard` | `Notes.php`, `routes/web.php` | D de STUPID | 🟡 Partiel : `Tag::all()` n'est plus dupliqué. Les routes `/notes` et `/tags` existent toujours (étape 7) |
+| 6 | **Pas de vrais contrôleurs MVC** : les composants Livewire jouent à la fois le rôle de contrôleur et de vue | `app/Livewire` | MVC | 🟡 Partiel : l'API a de vrais contrôleurs. Les composants Livewire restent jusqu'à React (étape 7) |
+| 7 | **Code mort ou cassé** : import de `NoteController` (inexistant), seeder qui plante, liens de la sidebar vers le dépôt du starter kit | `routes/web.php`, `DatabaseSeeder.php`, `sidebar.blade.php` | Maintenabilité | 🟡 Partiel : import `NoteController` retiré et seeder corrigé. Liens de la sidebar non traités |
+| 8 | **Validation dispersée** : règles déclarées dans chaque composant (`$rules`, attributs `#[Validate]`), non réutilisables par une API | Composants Livewire et Volt | Duplication future | 🟡 Partiel : `NoteRequest` et `StoreTagRequest` existent pour l'API. Les règles sont encore dupliquées dans Livewire (jusqu'à l'étape 7) |
+| 9 | **Suppression silencieuse** : supprimer une note qui n'appartient pas à l'utilisateur ne fait rien et ne renvoie aucune erreur | `Notes::delete()` | Codes d'erreur explicites | ✅ Résolu : le service lève une exception (404 pour l'API et pour Livewire) |
+| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données | ⬜ Non traité (hors périmètre, voir « Pistes d'améliorations ») |
+| 11 | **Ordre des migrations** : `notes` (clé étrangère vers `tags`) est créée avant `tags`. Ça passe sur SQLite, mais ça échouerait sur MySQL | `database/migrations` | Portabilité | ⬜ Non traité (hors périmètre) |
+| 12 | **Suppression en cascade** : supprimer un tag supprimerait toutes les notes liées | Migration `notes` (`onDelete('cascade')`) | Règle métier à confirmer | ⬜ Non traité (règle métier à confirmer) |
+| 13 | **Pas de pagination** : toutes les notes sont chargées d'un coup | `Notes::loadNotes()` | Performance future | ⬜ Non traité (hors périmètre, pagination) |
+| 14 | **Même clé flash `message`** lue par les deux composants : risque d'afficher le message d'un composant dans l'autre | `Notes.php`, `TagForm.php` | Couplage implicite | ⬜ Non traité (Livewire inchangé jusqu'à l'étape 7) |
+| 15 | **Erreurs de validation invisibles** dans le formulaire de note : le serveur refuse, l'utilisateur ne voit rien | `notes.blade.php` | Retour utilisateur | ⬜ Non traité (interface Livewire inchangée) |
 
 ### 2.9 Avantages de l'architecture actuelle
 
@@ -355,7 +358,7 @@ Elle devient un frein dès qu'il faut **plusieurs clients** (web + mobile), une 
 flowchart LR
     subgraph CLIENTS["Clients"]
         WEB["Front web<br>Livewire puis React"]
-        MOB["App mobile,<br>Postman, service externe"]
+        MOB["App mobile,<br>Bruno, service externe"]
     end
 
     subgraph BACK["Back-end Laravel (MVC)"]
@@ -410,7 +413,7 @@ flowchart LR
 | Services | `app/Services` | Règles métier : une note appartient à son auteur, tri, création, modification, suppression | Aucune connaissance de HTTP ni du JSON |
 | Modèles | `app/Models` | Tables, relations, champs modifiables | Aucune règle métier |
 | API Resources | `app/Http/Resources` | Choisir les champs exposés en JSON (jamais le mot de passe ni le `user_id` des autres) | Aucune requête |
-| Format de réponse | Trait `ApiResponse` + gestion des exceptions dans `bootstrap/app.php` | Envelopper toutes les réponses, erreurs comprises, dans `{ status, message, data }` | Aucune logique métier |
+| Format de réponse | Trait `ApiResponse` (succès) + `ApiExceptionRenderer` (erreurs), branché dans `bootstrap/app.php` | Envelopper toutes les réponses, erreurs comprises, dans `{ status, message, data }` | Aucune logique métier |
 
 #### Arborescence cible
 
@@ -433,10 +436,14 @@ app/
 │       ├── NoteResource.php              # id, text, tag, dates
 │       ├── TagResource.php               # id, name
 │       └── UserResource.php              # id, name, email
+├── Exceptions/
+│   └── ApiExceptionRenderer.php          # exception → { status, message, data } (routes api/*)
 ├── Services/
 │   ├── Contracts/
+│   │   ├── AuthServiceInterface.php      # login, logout
 │   │   ├── NoteServiceInterface.php
 │   │   └── TagServiceInterface.php
+│   ├── AuthService.php
 │   ├── NoteService.php
 │   └── TagService.php
 ├── Models/
@@ -466,19 +473,30 @@ classDiagram
         <<interface>>
         +listForUser(User) Collection
         +create(User, array) Note
-        +update(User, id, array) Note
-        +delete(User, id) void
+        +update(User, int noteId, array) Note
+        +delete(User, int noteId) void
     }
     class NoteService {
         +listForUser(User) Collection
         +create(User, array) Note
-        +update(User, id, array) Note
-        +delete(User, id) void
+        +update(User, int noteId, array) Note
+        +delete(User, int noteId) void
+    }
+    class AuthServiceInterface {
+        <<interface>>
+        +login(email, password) NewAccessToken
+        +logout(User) void
+    }
+    class AuthService {
+        +login(email, password) NewAccessToken
+        +logout(User) void
     }
     class Notes {
         Livewire, jusqu'à l'étape 7
     }
     NoteController --> NoteServiceInterface : dépend de
+    AuthController --> AuthServiceInterface : dépend de
+    AuthService ..|> AuthServiceInterface : implémente
     Notes --> NoteServiceInterface : dépend de
     NoteService ..|> NoteServiceInterface : implémente
     NoteService --> Note : utilise
@@ -487,14 +505,28 @@ classDiagram
 - **Avant :** `Notes.php` appelle directement `Note::create(...)`. Il dépend du détail (la classe concrète).
 - **Après :** le contrôleur reçoit un `NoteServiceInterface` dans son constructeur. Il dépend d'une abstraction. `AppServiceProvider` indique à Laravel quelle classe fournir. On peut donc changer d'implémentation, ou la remplacer par un double dans un test, sans toucher au contrôleur.
 
-`TagController` et `TagService` suivent exactement le même schéma.
+`TagController` et `TagService` suivent le même schéma (`all()`, `create(array)`).
+
+**Implémentation (tâche 4) :**
+- `NoteService` passe par la relation `$user->notes()` : le service reçoit l'utilisateur en paramètre, ne lit jamais `Auth::id()` et n'appelle aucun `Note::` statique. Une note d'un autre utilisateur n'est pas trouvée (`findOrFail` lève `ModelNotFoundException`), ce que `ApiExceptionRenderer` transforme en 404.
+- `TagService` reçoit le modèle `Tag` par son constructeur (`$this->tag->newQuery()`) : aucun `Tag::` statique. Laravel l'injecte seul, sans binding.
+- Les trois liaisons interface → service sont dans `AppServiceProvider::register()`.
+- Limite assumée : `AuthService` garde un `User::where(...)` statique (voir tâche 3).
 
 #### Authentification avec Sanctum
 
 | Client | Mécanisme | Pourquoi |
 |---|---|---|
 | Front web servi par Laravel (Livewire puis React) | Cookie de session, déclaré « stateful » auprès de Sanctum | Même site que l'API : pas de jeton à stocker en JavaScript. La protection CSRF de Laravel s'applique |
-| Postman, app mobile, service externe | Jeton Bearer obtenu par `POST /api/login` | Ces clients ne partagent pas le cookie du site |
+| Bruno, app mobile, service externe | Jeton Bearer obtenu par `POST /api/login` | Ces clients ne partagent pas le cookie du site |
+
+**Implémentation (tâche 3) :** `AuthController` ne fait que recevoir la requête (`LoginRequest`) et renvoyer la réponse. `AuthService` (derrière `AuthServiceInterface`) vérifie le mot de passe via le `Hasher` injecté, lève une `ValidationException` (422) si les identifiants sont faux, et crée le jeton Sanctum. `POST /api/login` est limité à 5 tentatives par minute et par IP (`throttle:5,1`, réponse 429). `/api/user` n'a pas de service : l'utilisateur est déjà fourni par `auth:sanctum`, une méthode de plus serait inutile. `logout` supprime le jeton Bearer ; si la requête porte une session (client web), la session est invalidée aussi.
+
+**Implémentation (tâche 5) :** `NoteController` suit le même chemin pour chaque action : `NoteRequest` valide (`text` obligatoire, `tag_id` obligatoire et existant), le contrôleur appelle `NoteServiceInterface` avec `$request->user()`, puis `NoteResource` formate. Le `user_id` n'est jamais exposé. Une note d'un autre utilisateur ou inexistante répond 404 (le service lève `ModelNotFoundException`). Les routes `PUT` et `DELETE` utilisent `whereNumber('id')` : un identifiant non numérique répond 404 au lieu de provoquer une erreur 500. `TagResource` est créé ici car `NoteResource` l'utilise pour le tag ; la tâche 6 le réutilise.
+
+**Implémentation (tâche 6) :** `TagController` est symétrique : `StoreTagRequest` valide (`name` obligatoire, 50 caractères au plus, unique, comme l'ancien `TagForm`), le contrôleur appelle `TagServiceInterface`, `TagResource` formate. `GET /api/tags` renvoie tous les tags (partagés entre utilisateurs, comportement conservé), `POST /api/tags` répond 201.
+
+**Implémentation (tâche 7) :** `Notes` et `TagForm` ne contiennent plus d'appel à Eloquent. Livewire 3 crée ses composants sans passer par le conteneur : l'injection par constructeur est impossible, on utilise donc la méthode `boot()`, que Livewire résout avec le conteneur à chaque requête. Les services sont rangés dans des propriétés `protected` (jamais envoyées au navigateur). L'utilisateur est lu une fois (`Auth::user()`) à la frontière de l'interface puis passé au service. Une suppression sur une note qui n'est pas à l'utilisateur lève maintenant `ModelNotFoundException` (page 404) au lieu d'être ignorée en silence.
 
 #### Front-end
 
@@ -562,7 +594,11 @@ Erreur de validation (422) :
 
 **Choix pour `DELETE` :** la suppression répond `200` avec `data: null`, et non `204 No Content`. Un `204` n'a pas de corps, ce qui casserait le format commun `{ status, message, data }` exigé par les spécifications.
 
-*Exemples de requêtes complets et résultats des tests Postman : à compléter (étape 3).*
+**Implémentation (tâche 2) :** `ApiResponse::success()` et `error()` produisent le format ; `ApiExceptionRenderer` convertit chaque exception (`ValidationException` 422, `AuthenticationException` 401, `ModelNotFoundException` 404, `HttpExceptionInterface` selon son code dont 405 et 429, tout le reste 500 avec le message générique « Server error. »). Il ne s'applique qu'aux URL `api/*` : les pages web gardent leurs erreurs HTML.
+
+**Tests (tâche 8) :** `tests/Feature/Api/AuthApiTest.php`, `NoteApiTest.php` et `TagApiTest.php` couvrent, pour chaque endpoint, le succès et les erreurs 401, 404, 422 et 429 (limite de connexion), le format `{ status, message, data }`, l'absence de `user_id` et de mot de passe dans les réponses, et l'isolation entre utilisateurs. `NoteServiceSubstitutionTest.php` remplace `NoteService` par un `FakeNoteService` (même interface, mêmes types, même `ModelNotFoundException`) : le contrôleur répond à l'identique et la base reste vide, ce qui prouve que le vrai service n'est pas appelé (L et D de SOLID). Un test de non-régression a été vérifié par mutation : en remplaçant `$user->notes()->findOrFail()` par `Note::findOrFail()` dans `NoteService`, les deux tests « note d'un autre utilisateur » échouent.
+
+*Exemples de requêtes `curl` complets, règles de validation et mode d'emploi : section « API REST » du [README](../README.md#api-rest). La collection Bruno est dans `docs/bruno/`.*
 
 ### 3.c Data flow du state management
 
@@ -576,36 +612,36 @@ Ce plan est appliqué à l'étape 3, dans cet ordre : **routes et contrôleurs d
 
 ### À ajouter
 
-| Composant | Fichier(s) | Raison |
-|---|---|---|
-| Sanctum + routes API | `php artisan install:api` : installe Sanctum, crée `routes/api.php` et la migration `personal_access_tokens`, et déclare les routes dans `bootstrap/app.php` | L'API n'existe pas. Elle doit être authentifiée |
-| Mode « stateful » pour le front web | `bootstrap/app.php` (`statefulApi()`) | Le front web appelle l'API avec son cookie de session |
-| Contrôleurs API | `Api/AuthController`, `Api/NoteController`, `Api/TagController` | Un cas d'usage par méthode, sans logique métier |
-| Form Requests | `LoginRequest`, `NoteRequest`, `StoreTagRequest` | Validation réutilisable, sortie des composants Livewire |
-| Interfaces de services | `Services/Contracts/NoteServiceInterface`, `TagServiceInterface` | Inversion de dépendance |
-| Services | `Services/NoteService`, `Services/TagService` | Logique métier isolée, testable sans HTTP |
-| Liaisons interface → service | `AppServiceProvider::register()` | Indiquer au conteneur quelle classe injecter |
-| API Resources | `NoteResource`, `TagResource`, `UserResource` | Contrôler les champs exposés |
-| Format commun | Trait `ApiResponse` + rendu des exceptions `api/*` dans `bootstrap/app.php` | `{ status, message, data }` partout, erreurs 401, 404 et 422 comprises |
-| Fonctionnalité « modifier une note » | `PUT /api/notes/{id}`, `NoteService::update()` | Couvrir le verbe PUT demandé par la consigne |
-| Collection Postman | `docs/postman/renote.postman_collection.json` | Tester chaque endpoint |
-| Tests Feature de l'API | `tests/Feature/Api/*` | Succès et erreurs de chaque endpoint |
+| Composant | Fichier(s) | Raison | Statut |
+|---|---|---|---|
+| Sanctum + routes API | `php artisan install:api` : installe Sanctum, crée `routes/api.php` et la migration `personal_access_tokens`, et déclare les routes dans `bootstrap/app.php` | L'API n'existe pas. Elle doit être authentifiée | ✅ Fait (tâche 3) |
+| Mode « stateful » pour le front web | `bootstrap/app.php` (`statefulApi()`) | Le front web appelle l'API avec son cookie de session | ✅ Fait (tâche 3) |
+| Contrôleurs API | `Api/AuthController`, `Api/NoteController`, `Api/TagController` | Un cas d'usage par méthode, sans logique métier | ✅ Fait (tâches 3, 5 et 6) |
+| Form Requests | `LoginRequest`, `NoteRequest`, `StoreTagRequest` | Validation réutilisable, sortie des composants Livewire | ✅ Fait (tâches 3, 5 et 6) |
+| Interfaces de services | `Services/Contracts/AuthServiceInterface`, `NoteServiceInterface`, `TagServiceInterface` | Inversion de dépendance | ✅ Fait (tâches 3 et 4) |
+| Services | `Services/AuthService`, `Services/NoteService`, `Services/TagService` | Logique métier isolée, testable sans HTTP | ✅ Fait (tâches 3 et 4) |
+| Liaisons interface → service | `AppServiceProvider::register()` | Indiquer au conteneur quelle classe injecter | ✅ Fait (tâches 3 et 4) |
+| API Resources | `NoteResource`, `TagResource`, `UserResource` | Contrôler les champs exposés | ✅ Fait (tâches 3 et 5) |
+| Format commun | Trait `ApiResponse` + `ApiExceptionRenderer` branché dans `bootstrap/app.php` | `{ status, message, data }` partout, erreurs 401, 404 et 422 comprises | ✅ Fait (tâche 2) |
+| Fonctionnalité « modifier une note » | `PUT /api/notes/{id}`, `NoteService::update()` | Couvrir le verbe PUT demandé par la consigne | ✅ Fait (tâche 5) |
+| Collection Bruno | `docs/bruno/` (14 requêtes, environnement `local`) | Tester chaque endpoint à la main | ✅ Fait (tâche 8), pas encore exécutée dans Bruno |
+| Tests Feature de l'API | `tests/Feature/Api/*` | Succès et erreurs de chaque endpoint | ✅ Fait (tâche 8 et complément : test du faux service) |
 
 ### À modifier
 
-| Composant | Modification |
-|---|---|
-| `app/Models/User.php` | Ajouter le trait `HasApiTokens` (Sanctum) et la relation `notes()` |
-| `app/Livewire/Notes.php`, `TagForm.php` | Remplacer les appels directs à Eloquent par les services injectés : l'interface actuelle continue de marcher, sans logique dupliquée |
-| `routes/web.php` | Retirer l'import de `NoteController`, qui ne pointe sur aucune classe existante |
-| `database/seeders/DatabaseSeeder.php` | Ajouter les `use` de `Tag` et `Note` pour que le seed fonctionne |
-| `bootstrap/app.php` | Déclarer `routes/api.php`, le mode stateful et le rendu JSON des erreurs |
+| Composant | Modification | Statut |
+|---|---|---|
+| `app/Models/User.php` | Ajouter le trait `HasApiTokens` (Sanctum) et la relation `notes()` | ✅ Fait (tâches 3 et 4) |
+| `app/Livewire/Notes.php`, `TagForm.php` | Remplacer les appels directs à Eloquent par les services injectés : l'interface actuelle continue de marcher, sans logique dupliquée | ✅ Fait (tâche 7) |
+| `routes/web.php` | Retirer l'import de `NoteController`, qui ne pointe sur aucune classe existante | ✅ Fait (tâche 1) |
+| `database/seeders/DatabaseSeeder.php` | Ajouter les `use` de `Tag` et `Note` pour que le seed fonctionne | ✅ Fait (tâche 1) |
+| `bootstrap/app.php` | Déclarer `routes/api.php`, le mode stateful et le rendu JSON des erreurs | ✅ Fait (tâches 2 et 3) |
 
 ### À supprimer
 
 | Composant | Quand |
 |---|---|
-| Import inutilisé de `NoteController` dans `routes/web.php` | Étape 3 |
+| ~~Import inutilisé de `NoteController` dans `routes/web.php`~~ | Fait (étape 3, tâche 1) |
 | Composants Livewire `Notes`, `TagForm` et leurs vues | Étape 7, une fois remplacés par React |
 | Routes `/notes` et `/tags`, qui doublonnent `/dashboard` | Étape 7, quand le routage du front sera défini |
 

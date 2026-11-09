@@ -2,49 +2,57 @@
 
 namespace App\Livewire;
 
-use Livewire\Component;
-use App\Models\Note;
-use App\Models\Tag;
+use App\Services\Contracts\NoteServiceInterface;
+use App\Services\Contracts\TagServiceInterface;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Component;
 
 class Notes extends Component
 {
     public $notes;
+
     public $text = '';
+
     public $tag_id = '';
+
     public $tags;
+
+    protected NoteServiceInterface $noteService;
+
+    protected TagServiceInterface $tagService;
 
     protected $rules = [
         'text' => 'required|string',
         'tag_id' => 'required|exists:tags,id',
     ];
+
     protected $listeners = ['tagCreated' => 'refreshTags'];
+
+    public function boot(NoteServiceInterface $noteService, TagServiceInterface $tagService)
+    {
+        $this->noteService = $noteService;
+        $this->tagService = $tagService;
+    }
 
     public function mount()
     {
-        $this->tags = Tag::all();
+        $this->refreshTags();
         $this->loadNotes();
     }
 
     public function loadNotes()
     {
-        $this->notes = Note::with('tag')->where('user_id', Auth::id())->latest()->get();
+        $this->notes = $this->noteService->listForUser(Auth::user());
     }
 
     public function refreshTags()
     {
-        $this->tags = \App\Models\Tag::all();
+        $this->tags = $this->tagService->all();
     }
 
     public function save()
     {
-        $this->validate();
-
-        Note::create([
-            'user_id' => Auth::id(),
-            'tag_id' => $this->tag_id,
-            'text' => $this->text,
-        ]);
+        $this->noteService->create(Auth::user(), $this->validate());
 
         $this->text = '';
         $this->tag_id = '';
@@ -56,7 +64,7 @@ class Notes extends Component
 
     public function delete($noteId)
     {
-        Note::where('id', $noteId)->where('user_id', Auth::id())->delete();
+        $this->noteService->delete(Auth::user(), $noteId);
         $this->loadNotes();
     }
 

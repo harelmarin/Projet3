@@ -1,0 +1,30 @@
+meta {
+  name: Update note
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{baseUrl}}/notes/{{noteId}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "text": "Acheter du pain complet",
+    "tag_id": "{{tagId}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+}

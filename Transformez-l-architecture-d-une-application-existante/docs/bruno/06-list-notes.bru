@@ -1,0 +1,23 @@
+meta {
+  name: List notes
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/notes
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}

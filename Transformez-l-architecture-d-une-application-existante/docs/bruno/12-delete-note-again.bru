@@ -1,0 +1,23 @@
+meta {
+  name: Delete note again
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{baseUrl}}/notes/{{noteId}}
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 404
+}

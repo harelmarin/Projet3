@@ -2,22 +2,27 @@
 
 namespace App\Livewire;
 
+use App\Services\Contracts\TagServiceInterface;
 use Livewire\Component;
-use App\Models\Tag;
 
 class TagForm extends Component
 {
     public $name = '';
 
+    protected TagServiceInterface $tagService;
+
     protected $rules = [
         'name' => 'required|string|max:50|unique:tags,name',
     ];
 
+    public function boot(TagServiceInterface $tagService)
+    {
+        $this->tagService = $tagService;
+    }
+
     public function save()
     {
-        $this->validate();
-
-        Tag::create(['name' => $this->name]);
+        $this->tagService->create($this->validate());
 
         $this->reset('name');
 

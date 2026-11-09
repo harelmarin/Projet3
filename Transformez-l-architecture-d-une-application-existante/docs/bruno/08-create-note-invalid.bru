@@ -1,0 +1,30 @@
+meta {
+  name: Create note invalid
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/notes
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "text": "",
+    "tag_id": 99999
+  }
+}
+
+assert {
+  res.status: eq 422
+}

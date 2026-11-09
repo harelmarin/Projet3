@@ -1,0 +1,33 @@
+meta {
+  name: Create tag
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/tags
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "name": "Perso"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  bru.setVar("tagId", res.body.data.id);
+}

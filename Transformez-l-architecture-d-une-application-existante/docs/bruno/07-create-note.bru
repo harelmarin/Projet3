@@ -1,0 +1,34 @@
+meta {
+  name: Create note
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/notes
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "text": "Acheter du pain",
+    "tag_id": "{{tagId}}"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  bru.setVar("noteId", res.body.data.id);
+}
