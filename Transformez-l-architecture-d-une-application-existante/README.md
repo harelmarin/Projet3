@@ -13,7 +13,7 @@ Le projet consiste à faire évoluer cette application monolithique **server-dri
 - une **API REST** ;
 - un front **React** avec state management.
 
-> **Avancement :** étapes 1 à 3 terminées : analyse de l'existant, plan de l'architecture, puis refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)). L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React arrive aux étapes suivantes.
+> **Avancement :** étapes 1 à 4 terminées : analyse de l'existant, plan de l'architecture, refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)), puis documentation d'architecture du back-end. L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React arrive aux étapes suivantes.
 > L'analyse et le plan complets sont dans [docs/architecture.md](docs/architecture.md).
 
 ---
@@ -185,6 +185,7 @@ Ce projet met en pratique la transition d'un code legacy sujet aux anti-patterns
 Transformez-l-architecture-d-une-application-existante/
 ├── app/
 │   ├── Exceptions/ApiExceptionRenderer.php   # erreurs api/* au format { status, message, data }
+│   ├── OpenApi/                 # spécification Swagger (attributs), sans toucher aux contrôleurs
 │   ├── Http/
 │   │   ├── Controllers/
 │   │   │   ├── Api/             # AuthController, NoteController, TagController
@@ -432,10 +433,27 @@ Réponse `200` : `{"status":"success","message":"Note deleted.","data":null}`. S
 
 Les réponses ne contiennent **jamais** de mot de passe, de jeton enregistré ni de `user_id`. Un utilisateur ne voit et ne modifie que ses propres notes.
 
+### Documentation Swagger
+
+Avec le serveur lancé, ouvrir **http://localhost:8000/api/documentation** : la page liste les 9 routes, leurs corps attendus et leurs réponses.
+
+1. Ouvrir `POST /api/login`, cliquer sur **Try it out**, puis **Execute** (l'exemple contient l'utilisateur du seed).
+2. Copier `data.token` de la réponse, cliquer sur **Authorize** et le coller.
+3. Les routes 🔒 s'exécutent ensuite avec ce jeton.
+
+La spécification est écrite en attributs PHP dans `app/OpenApi/` (les contrôleurs n'en contiennent aucun). Avec `L5_SWAGGER_GENERATE_ALWAYS=true` (valeur de `.env.example`), elle est régénérée à chaque ouverture de la page. Sinon :
+
+```bash
+php artisan l5-swagger:generate
+```
+
+Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
+
 ### Tester l'API
 
 | Moyen | Comment |
 |---|---|
+| Swagger | http://localhost:8000/api/documentation, bouton **Try it out** |
 | Tests automatisés | `php artisan test` : le dossier `tests/Feature/Api` couvre chaque endpoint (succès, 401, 404, 422, 429) |
 | Collection Bruno | Ouvrir le dossier `docs/bruno/` dans Bruno, choisir l'environnement `local`, puis lancer les requêtes dans l'ordre. Le login enregistre le jeton, les requêtes suivantes l'utilisent |
 
@@ -503,6 +521,7 @@ php artisan test
 | Interfaces de services liées dans `AppServiceProvider` | Inversion de dépendance (D de SOLID) : les contrôleurs dépendent d'abstractions |
 | Pas de couche Repository | Eloquent joue déjà ce rôle ; une couche de plus serait de la sur-ingénierie |
 | Sanctum (cookie pour le front web, jeton pour les autres clients) | Paquet officiel de Laravel, il couvre le web et le mobile |
+| Swagger avec L5-Swagger, attributs dans `app/OpenApi/` | Page Swagger UI servie par l'application ; la documentation a ses propres fichiers, les contrôleurs restent fins |
 | `DELETE` répond 200 avec `data: null` | Un `204` n'a pas de corps et casserait le format `{ status, message, data }` |
 
 **Limites actuelles :**
