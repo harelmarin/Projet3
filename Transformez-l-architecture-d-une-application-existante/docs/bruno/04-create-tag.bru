@@ -10,6 +10,10 @@ post {
   auth: bearer
 }
 
+script:pre-request {
+  bru.setVar("tagName", "Perso " + Date.now());
+}
+
 headers {
   Accept: application/json
 }
@@ -20,7 +24,7 @@ auth:bearer {
 
 body:json {
   {
-    "name": "Perso"
+    "name": "{{tagName}}"
   }
 }
 

@@ -20,8 +20,8 @@ L'application actuelle est un **monolithe Laravel server-driven** : le serveur P
 
 - l'analyse de l'existant (section 2) et le plan de la cible (sections 3 et 4) ;
 - un back-end en couches : routes → contrôleurs → services (derrière des interfaces) → modèles, avec une validation et un formatage JSON séparés ;
-- une API REST de 9 endpoints protégée par Sanctum, avec un format de réponse unique `{ status, message, data }`, documentée par une page Swagger et couverte par 35 tests automatisés ;
-- l'interface Livewire d'origine fonctionne toujours : elle utilise les mêmes services que l'API, en attendant d'être remplacée par React.
+- une API REST de 9 endpoints protégée par jeton JWT, avec un format de réponse unique `{ status, message, data }`, documentée par une page Swagger et couverte par 37 tests automatisés ;
+- pendant la transition, l'interface Livewire d'origine fonctionne toujours en appelant les mêmes services ; elle sera remplacée par le front React (architecture cible, section 3).
 
 *Côté front (React et state management) : à compléter aux étapes suivantes.*
 
@@ -67,94 +67,25 @@ flowchart LR
 
 | ID | En tant que… | je veux… | afin de… | Critères d'acceptation | Endpoint | Existant ou nouveau |
 |---|---|---|---|---|---|---|
-| US1 | visiteur | me connecter avec mon e-mail et mon mot de passe | accéder à mes notes depuis le web ou un mobile | Identifiants valides : jeton ou session. Identifiants faux : 422. Plus de 5 essais : 429 | `POST /api/login` | Existant (Livewire), exposé en API |
-| US2 | utilisateur connecté | me déconnecter | fermer ma session en sécurité | Le jeton courant est révoqué, il ne fonctionne plus ensuite (401) | `POST /api/logout` | Existant, exposé en API |
-| US3 | utilisateur connecté | consulter mes notes, de la plus récente à la plus ancienne, avec leur tag | retrouver ce que j'ai écrit | Seules mes notes sont renvoyées, jamais celles d'un autre utilisateur | `GET /api/notes` | Existant, exposé en API |
-| US4 | utilisateur connecté | créer une note en choisissant un tag | classer mes idées dès leur saisie | `text` requis, `tag_id` requis et existant, sinon 422. Réponse 201 avec la note créée | `POST /api/notes` | Existant, exposé en API |
-| US5 | utilisateur connecté | modifier le texte ou le tag d'une de mes notes | corriger ou reclasser sans la recréer | Mêmes règles que US4. Note d'un autre utilisateur ou inexistante : 404 | `PUT /api/notes/{id}` | **Nouveau** (absent de l'interface Livewire) |
-| US6 | utilisateur connecté | supprimer une de mes notes | garder une liste propre | Réponse 200 avec `data: null`. Note d'un autre utilisateur ou inexistante : 404 | `DELETE /api/notes/{id}` | Existant, exposé en API |
-| US7 | utilisateur connecté | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/tags` | Existant, exposé en API |
-| US8 | utilisateur connecté | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/tags` | Existant, exposé en API |
-| US9 | utilisateur connecté | consulter mon profil (nom, e-mail) | savoir avec quel compte je suis connecté et vérifier que mon jeton est valide | Réponse 200 avec `id`, `name`, `email`, jamais le mot de passe. Sans session ni jeton : 401 | `GET /api/user` | **Nouveau** (n'existe pas en Livewire) |
+| US1 | visiteur | me connecter avec mon e-mail et mon mot de passe | accéder à mes notes depuis le web ou un mobile | Identifiants valides : jeton JWT. Identifiants faux : 422. Plus de 5 essais : 429 | `POST /api/v1/login` | Existant (Livewire), exposé en API |
+| US2 | utilisateur connecté | me déconnecter | fermer ma session en sécurité | Le jeton courant est révoqué, il ne fonctionne plus ensuite (401) | `POST /api/v1/logout` | Existant, exposé en API |
+| US3 | utilisateur connecté | consulter mes notes, de la plus récente à la plus ancienne, avec leur tag | retrouver ce que j'ai écrit | Seules mes notes sont renvoyées, jamais celles d'un autre utilisateur | `GET /api/v1/notes` | Existant, exposé en API |
+| US4 | utilisateur connecté | créer une note en choisissant un tag | classer mes idées dès leur saisie | `text` requis, `tag_id` requis et existant, sinon 422. Réponse 201 avec la note créée | `POST /api/v1/notes` | Existant, exposé en API |
+| US5 | utilisateur connecté | modifier le texte ou le tag d'une de mes notes | corriger ou reclasser sans la recréer | Mêmes règles que US4. Note d'un autre utilisateur ou inexistante : 404 | `PUT /api/v1/notes/{id}` | **Nouveau** (absent de l'interface Livewire) |
+| US6 | utilisateur connecté | supprimer une de mes notes | garder une liste propre | Réponse 200 avec `data: null`. Note d'un autre utilisateur ou inexistante : 404 | `DELETE /api/v1/notes/{id}` | Existant, exposé en API |
+| US7 | utilisateur connecté | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/v1/tags` | Existant, exposé en API |
+| US8 | utilisateur connecté | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/v1/tags` | Existant, exposé en API |
+| US9 | utilisateur connecté | consulter mon profil (nom, e-mail) | savoir avec quel compte je suis connecté et vérifier que mon jeton est valide | Réponse 200 avec `id`, `name`, `email`, jamais le mot de passe. Sans jeton valide : 401 | `GET /api/v1/user` | **Nouveau** (n'existe pas en Livewire) |
 
-Toutes les stories sauf US1 exigent d'être connecté : sans session ni jeton valide, l'API répond 401.
+Toutes les stories sauf US1 exigent d'être connecté : sans jeton valide, l'API répond 401.
 
 ---
 
 ## 2. Architecture de base
 
-### 2.1 Stack existante
+La section suit l'ordre de la méthode TOGAF : les besoins (cas d'usage, section 1.1) déterminent les **composants applicatifs** et leurs données (2.1 à 2.5), puis la **technologie** qui réalise chaque composant (2.6). L'analyse (problèmes, avantages) vient ensuite (2.7 à 2.9).
 
-| Couche | Technologie |
-|---|---|
-| Langage / framework | PHP, Laravel 12 |
-| Interface | Blade, Livewire 3, Volt (composants mono-fichier), Flux UI, Tailwind CSS 4 |
-| Build front | Vite (`resources/js/app.js` est vide : aucune logique JavaScript métier) |
-| ORM | Eloquent |
-| Base de données | SQLite (fichier `database/database.sqlite`) |
-| Authentification | Starter kit Livewire : session + cookie, middlewares `auth`, `guest`, `verified` |
-| Tests | Pest (27 tests sur l'authentification et les paramètres, aucun sur les notes et les tags à l'état initial ; 62 tests après l'étape 3, dont 35 sur l'API). Les pages qui chargent Vite exigent un `npm run build` préalable, sinon 8 tests échouent (manifeste introuvable) |
-
-### 2.2 Focus sur la stack d'interface : Blade, Livewire 3 et Volt
-
-L'interface d'origine est entièrement produite par le serveur PHP, avec trois outils de Laravel :
-
-| Technologie | Rôle | Organisation | Utilisation dans Renote |
-|---|---|---|---|
-| **Blade** | Produit les pages HTML côté serveur | Fichiers `.blade.php` | Pages et gabarits (`dashboard.blade.php`, `components/layouts/*`) |
-| **Livewire 3** | Rend une partie de page interactive sans écrire de JavaScript : chaque clic est envoyé au serveur (`POST /livewire/update`), qui renvoie le HTML mis à jour | 2 fichiers : classe PHP + vue | Notes (`Notes.php`) et création de tag (`TagForm.php`) |
-| **Volt** | Variante de Livewire où le PHP et le HTML sont dans le même fichier | 1 fichier `.blade.php` | Authentification (`auth/*`) et paramètres du compte (`settings/*`) |
-
-**Ce que cela implique pour la refonte :**
-
-- la logique (validation, accès à la base) est écrite **dans les composants d'interface** : elle n'est pas réutilisable par un autre client ;
-- aucune donnée ne sort en JSON : une application React ou mobile ne peut rien appeler.
-
-### 2.3 Cartographie des fichiers
-
-| Fichier / dossier | Rôle réel |
-|---|---|
-| `routes/web.php` | Routes de pages : `/`, `/dashboard`, `/settings/*`, `/notes`, `/tags`. `/notes` et `/tags` affichent la même vue que `/dashboard`. Le fichier importait `App\Http\Controllers\NoteController`, une classe inexistante (import retiré à l'étape 3) |
-| `routes/auth.php` | Routes d'authentification (login, register, mot de passe oublié, vérification d'e-mail, logout) |
-| `bootstrap/app.php` | Déclare les routes web, console et `/up`. Aucune route API n'est déclarée |
-| `app/Livewire/Notes.php` | Composant qui **concentre tout le CRUD des notes** : chargement des tags, requêtes Eloquent, filtre par utilisateur, validation, création, suppression, message flash, choix de la vue |
-| `app/Livewire/TagForm.php` | Composant qui **crée les tags** : validation, insertion en base, émission de l'événement `tagCreated`, message flash |
-| `resources/views/livewire/notes.blade.php` | Formulaire de note, liste des notes, bouton Supprimer |
-| `resources/views/livewire/tag-form.blade.php` | Formulaire de création de tag |
-| `resources/views/dashboard.blade.php` | Page qui assemble les deux composants `<livewire:notes />` et `<livewire:tag-form />` |
-| `resources/views/livewire/auth/*.blade.php` | Composants **Volt** : la logique PHP (validation, `Auth::attempt`, limitation des tentatives, redirection) et le HTML sont **dans le même fichier** |
-| `resources/views/livewire/settings/*.blade.php` | Composants Volt du profil, du mot de passe, de l'apparence et de la suppression du compte (même mélange logique + affichage) |
-| `app/Livewire/Actions/Logout.php` | Action de déconnexion : invalide la session et régénère le jeton CSRF |
-| `app/Http/Controllers/Auth/VerifyEmailController.php` | Seul vrai contrôleur : valide le lien de vérification de l'e-mail |
-| `app/Models/User.php`, `Note.php`, `Tag.php` | Modèles Eloquent. Relations : `Note belongsTo User` et `Note belongsTo Tag`, `Tag hasMany Note` |
-| `database/migrations/*` | Tables `users`, `sessions`, `password_reset_tokens`, `cache`, `jobs`, `notes`, `tags` |
-| `database/factories/*`, `database/seeders/DatabaseSeeder.php` | Données de test. Le seeder plantait faute des `use` de `Tag` et `Note` (corrigé à l'étape 3) |
-| `app/Providers/VoltServiceProvider.php` | Indique à Volt les dossiers où se trouvent ses composants |
-| `resources/views/components/layouts/*` | Gabarits Blade (sidebar, header, pages d'authentification) |
-| `resources/views/partials/head.blade.php` | Inclusion indirecte présente dans chaque page : balises meta, polices, chargement des assets Vite (`@vite`) et du thème Flux |
-| `resources/views/components/*.blade.php` | Petits composants d'affichage réutilisables (logo, message « Saved. », statut de session, en-tête d'authentification) |
-| `resources/views/flux/*` | Surcharges locales de composants Flux UI (icônes, groupe de navigation) |
-| `app/Http/Controllers/Controller.php` | Classe de base des contrôleurs, vide |
-| `config/*.php` | Configuration du framework (base, session, auth, mail…), alimentée par `.env` |
-| `routes/console.php` | Commande Artisan d'exemple (`inspire`), sans lien avec le métier |
-
-### 2.4 Validations côté serveur
-
-Toutes les validations existent bien côté serveur, mais chacune est écrite **dans le composant d'interface** concerné :
-
-| Fonctionnalité | Règles | Fichier |
-|---|---|---|
-| Créer une note | `text` : requis, chaîne · `tag_id` : requis, doit exister dans `tags` | `app/Livewire/Notes.php` (`$rules`) |
-| Supprimer une note | Pas de validation : filtre `where('user_id', Auth::id())`, sans erreur renvoyée si la note n'appartient pas à l'utilisateur | `app/Livewire/Notes.php` |
-| Créer un tag | `name` : requis, chaîne, 50 caractères max, unique dans `tags` | `app/Livewire/TagForm.php` (`$rules`) |
-| Connexion | `email` requis et au bon format, `password` requis, 5 tentatives maximum | `livewire/auth/login.blade.php` (`#[Validate]` + `RateLimiter`) |
-| Inscription | `name` requis (255 max), `email` unique, `password` confirmé et conforme à `Password::defaults()` | `livewire/auth/register.blade.php` |
-| Mot de passe oublié, réinitialisation, confirmation | E-mail valide, jeton requis, mot de passe confirmé | `livewire/auth/*.blade.php` |
-| Profil, mot de passe, suppression du compte | `email` unique (sauf le sien), `current_password` vérifié | `livewire/settings/*.blade.php` |
-
-À noter : la vue `notes.blade.php` n'affiche **aucun message d'erreur** (`@error` absent). Si on valide une note vide, le serveur la refuse, mais l'utilisateur ne voit rien.
-
-### 2.5 Diagramme de composants
+### 2.1 Diagramme de composants
 
 ```mermaid
 flowchart LR
@@ -195,9 +126,37 @@ flowchart LR
 
 **Lecture :** le navigateur charge une page HTML. Ensuite, chaque clic (ajout ou suppression) envoie un `POST /livewire/update`. Le composant PHP exécute la logique, interroge la base via Eloquent puis renvoie le HTML mis à jour. Aucune donnée métier ne circule en JSON exploitable par un autre client.
 
-### 2.6 Modèle de données
+### 2.2 Cartographie des fichiers
 
-La base est SQLite et ses tables métier n'ont pas changé pendant la refonte : seul Sanctum a ajouté la table `personal_access_tokens` pour les jetons. Le schéma ci-dessous est lu dans les migrations et ne montre que les tables métier (hors `sessions`, `password_reset_tokens`, `cache` et `jobs`, qui sont des tables techniques de Laravel).
+| Fichier / dossier | Rôle réel |
+|---|---|
+| `routes/web.php` | Routes de pages : `/`, `/dashboard`, `/settings/*`, `/notes`, `/tags`. `/notes` et `/tags` affichent la même vue que `/dashboard`. Le fichier importait `App\Http\Controllers\NoteController`, une classe inexistante (import retiré à l'étape 3) |
+| `routes/auth.php` | Routes d'authentification (login, register, mot de passe oublié, vérification d'e-mail, logout) |
+| `bootstrap/app.php` | Déclare les routes web, console et `/up`. Aucune route API n'est déclarée |
+| `app/Livewire/Notes.php` | Composant qui **concentre tout le CRUD des notes** : chargement des tags, requêtes Eloquent, filtre par utilisateur, validation, création, suppression, message flash, choix de la vue |
+| `app/Livewire/TagForm.php` | Composant qui **crée les tags** : validation, insertion en base, émission de l'événement `tagCreated`, message flash |
+| `resources/views/livewire/notes.blade.php` | Formulaire de note, liste des notes, bouton Supprimer |
+| `resources/views/livewire/tag-form.blade.php` | Formulaire de création de tag |
+| `resources/views/dashboard.blade.php` | Page qui assemble les deux composants `<livewire:notes />` et `<livewire:tag-form />` |
+| `resources/views/livewire/auth/*.blade.php` | Composants **Volt** : la logique PHP (validation, `Auth::attempt`, limitation des tentatives, redirection) et le HTML sont **dans le même fichier** |
+| `resources/views/livewire/settings/*.blade.php` | Composants Volt du profil, du mot de passe, de l'apparence et de la suppression du compte (même mélange logique + affichage) |
+| `app/Livewire/Actions/Logout.php` | Action de déconnexion : invalide la session et régénère le jeton CSRF |
+| `app/Http/Controllers/Auth/VerifyEmailController.php` | Seul vrai contrôleur : valide le lien de vérification de l'e-mail |
+| `app/Models/User.php`, `Note.php`, `Tag.php` | Modèles Eloquent. Relations : `Note belongsTo User` et `Note belongsTo Tag`, `Tag hasMany Note` |
+| `database/migrations/*` | Tables `users`, `sessions`, `password_reset_tokens`, `cache`, `jobs`, `notes`, `tags` |
+| `database/factories/*`, `database/seeders/DatabaseSeeder.php` | Données de test. Le seeder plantait faute des `use` de `Tag` et `Note` (corrigé à l'étape 3) |
+| `app/Providers/VoltServiceProvider.php` | Indique à Volt les dossiers où se trouvent ses composants |
+| `resources/views/components/layouts/*` | Gabarits Blade (sidebar, header, pages d'authentification) |
+| `resources/views/partials/head.blade.php` | Inclusion indirecte présente dans chaque page : balises meta, polices, chargement des assets Vite (`@vite`) et du thème Flux |
+| `resources/views/components/*.blade.php` | Petits composants d'affichage réutilisables (logo, message « Saved. », statut de session, en-tête d'authentification) |
+| `resources/views/flux/*` | Surcharges locales de composants Flux UI (icônes, groupe de navigation) |
+| `app/Http/Controllers/Controller.php` | Classe de base des contrôleurs, vide |
+| `config/*.php` | Configuration du framework (base, session, auth, mail…), alimentée par `.env` |
+| `routes/console.php` | Commande Artisan d'exemple (`inspire`), sans lien avec le métier |
+
+### 2.3 Modèle de données
+
+La base est SQLite et ses tables métier n'ont pas changé pendant la refonte (seul un index unique a été ajouté sur `tags.name`). L'authentification par JWT ne demande aucune table : le jeton contient lui-même l'identité de l'utilisateur. Le schéma ci-dessous est lu dans les migrations et ne montre que les tables métier (hors `sessions`, `password_reset_tokens`, `cache` et `jobs`, qui sont des tables techniques de Laravel).
 
 ```mermaid
 erDiagram
@@ -239,12 +198,11 @@ erDiagram
 
 Points à connaître :
 
-- **Les tags sont globaux** : `tags` n'a pas de `user_id`, tous les utilisateurs partagent la même liste. C'est pour cela que `GET /api/tags` ne filtre pas, alors que `GET /api/notes` filtre sur l'utilisateur connecté.
-- **L'unicité du nom de tag n'est garantie que par la validation** (règle `unique` de `TagForm.php`), pas par un index en base. Deux requêtes simultanées pourraient donc créer un doublon.
-- **`tags.name` est de type `text`** alors que la validation limite à 50 caractères : la limite est applicative, pas portée par le schéma.
+- **Les tags sont globaux** : `tags` n'a pas de `user_id`, tous les utilisateurs partagent la même liste. C'est pour cela que `GET /api/v1/tags` ne filtre pas, alors que `GET /api/v1/notes` filtre sur l'utilisateur connecté.
+- **À l'origine, l'unicité du nom de tag n'était garantie que par la validation**, pas par un index en base, et `tags.name` était de type `text` alors que la validation limite à 50 caractères. Corrigé après l'étape 3 par la migration `add_unique_name_to_tags_table` : colonne `string(50)` et index unique `tags_name_unique`.
 - Aucun endpoint ne supprime un tag, ce qui évite la suppression en cascade des notes d'autres utilisateurs.
 
-### 2.7 Parcours d'une action : « Ajouter une note »
+### 2.4 Parcours d'une action : « Ajouter une note »
 
 ```mermaid
 sequenceDiagram
@@ -263,27 +221,75 @@ sequenceDiagram
     N-->>B: HTML du composant re-rendu + message « Note added. »
 ```
 
-### 2.8 Problèmes détectés
+### 2.5 Validations côté serveur
+
+Toutes les validations existent bien côté serveur, mais chacune est écrite **dans le composant d'interface** concerné :
+
+| Fonctionnalité | Règles | Fichier |
+|---|---|---|
+| Créer une note | `text` : requis, chaîne · `tag_id` : requis, doit exister dans `tags` | `app/Livewire/Notes.php` (`$rules`) |
+| Supprimer une note | Pas de validation : filtre `where('user_id', Auth::id())`, sans erreur renvoyée si la note n'appartient pas à l'utilisateur | `app/Livewire/Notes.php` |
+| Créer un tag | `name` : requis, chaîne, 50 caractères max, unique dans `tags` | `app/Livewire/TagForm.php` (`$rules`) |
+| Connexion | `email` requis et au bon format, `password` requis, 5 tentatives maximum | `livewire/auth/login.blade.php` (`#[Validate]` + `RateLimiter`) |
+| Inscription | `name` requis (255 max), `email` unique, `password` confirmé et conforme à `Password::defaults()` | `livewire/auth/register.blade.php` |
+| Mot de passe oublié, réinitialisation, confirmation | E-mail valide, jeton requis, mot de passe confirmé | `livewire/auth/*.blade.php` |
+| Profil, mot de passe, suppression du compte | `email` unique (sauf le sien), `current_password` vérifié | `livewire/settings/*.blade.php` |
+
+À noter : la vue `notes.blade.php` n'affiche **aucun message d'erreur** (`@error` absent). Si on valide une note vide, le serveur la refuse, mais l'utilisateur ne voit rien.
+
+### 2.6 Stack technique par composant
+
+Une fois les composants identifiés (2.1), voici la technologie qui réalise chacun d'eux :
+
+| Composant (diagramme 2.1) | Technologie | Remarque |
+|---|---|---|
+| Navigateur : pages HTML + `livewire.js` | HTML produit par le serveur, `livewire.js`, Tailwind CSS 4, Flux UI ; build par Vite | `resources/js/app.js` est vide : aucune logique JavaScript métier |
+| Routes `web.php` / `auth.php` | Routeur de Laravel 12 (PHP 8.4) | Pas de route API |
+| Middlewares `auth`, `guest`, `verified` | Laravel (starter kit Livewire) : session + cookie | `throttle:6,1` sur la vérification d'e-mail (`routes/auth.php`) |
+| Vue `dashboard.blade.php` | Blade | Assemble les composants Notes et TagForm |
+| Composants Notes, TagForm | Livewire 3 (classe PHP + vue Blade) | Logique et affichage mêlés |
+| Composants d'authentification et de paramètres | Volt (Livewire en un seul fichier) | Le login limite à 5 tentatives (`RateLimiter`) |
+| `VerifyEmailController`, `Logout` | Contrôleur et action Laravel | |
+| Modèles User, Note, Tag | Eloquent (ORM de Laravel) | |
+| Base de données | SQLite (`database/database.sqlite`), accès par PDO | |
+| Tests | Pest | 27 tests à l'état initial, tous sur l'authentification et les paramètres ; aucun sur les notes et les tags |
+
+#### Zoom sur la stack d'interface : Blade, Livewire 3 et Volt
+
+L'interface d'origine est entièrement produite par le serveur PHP, avec trois outils de Laravel :
+
+| Technologie | Rôle | Organisation | Utilisation dans Renote |
+|---|---|---|---|
+| **Blade** | Produit les pages HTML côté serveur | Fichiers `.blade.php` | Pages et gabarits (`dashboard.blade.php`, `components/layouts/*`) |
+| **Livewire 3** | Rend une partie de page interactive sans écrire de JavaScript : chaque clic est envoyé au serveur (`POST /livewire/update`), qui renvoie le HTML mis à jour | 2 fichiers : classe PHP + vue | Notes (`Notes.php`) et création de tag (`TagForm.php`) |
+| **Volt** | Variante de Livewire où le PHP et le HTML sont dans le même fichier | 1 fichier `.blade.php` | Authentification (`auth/*`) et paramètres du compte (`settings/*`) |
+
+**Ce que cela implique pour la refonte :**
+
+- la logique (validation, accès à la base) est écrite **dans les composants d'interface** : elle n'est pas réutilisable par un autre client ;
+- aucune donnée ne sort en JSON : une application React ou mobile ne peut rien appeler.
+
+### 2.7 Problèmes détectés
 
 | # | Problème | Où | Principe concerné | Statut à la fin de l'étape 3 |
 |---|---|---|---|---|
 | 1 | **Logique métier mêlée à l'affichage** : un même composant valide, interroge la base, enregistre, gère les messages et choisit la vue | `Notes.php`, `TagForm.php`, composants Volt | S de SOLID (responsabilité unique) | ✅ Résolu (étape 3) : la logique est dans `NoteService` et `TagService`, Livewire délègue |
 | 2 | **Aucune API** : les données ne sortent qu'en HTML, impossible de les servir à une app mobile ou à un service externe | Toute l'application | Objectif de la refonte | ✅ Résolu (étape 3) : API REST sous `/api` |
-| 3 | **Couplage fort** : appels statiques directs `Note::`, `Tag::`, `Auth::`, sans abstraction ni injection | `Notes.php`, `TagForm.php` | D de SOLID (inversion des dépendances), T de STUPID | ✅ Résolu pour les services et contrôleurs (injection d'interfaces). Reste `Auth::user()` à la frontière de Livewire et `User::where` dans `AuthService` |
-| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID | ✅ Résolu côté API (35 tests dans `tests/Feature/Api`). Pas de test permanent des composants Livewire |
+| 3 | **Couplage fort** : appels statiques directs `Note::`, `Tag::`, `Auth::`, sans abstraction ni injection | `Notes.php`, `TagForm.php` | D de SOLID (inversion des dépendances), T de STUPID | ✅ Résolu pour les services et contrôleurs (injection d'interfaces). Reste `Auth::user()` à la frontière de Livewire, jusqu'à son remplacement par React |
+| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID | ✅ Résolu côté API (37 tests dans `tests/Feature/Api`). Pas de test permanent des composants Livewire |
 | 5 | **Duplication** : `Tag::all()` dans `mount()` et `\App\Models\Tag::all()` dans `refreshTags()`. Les routes `/notes` et `/tags` doublonnent `/dashboard` | `Notes.php`, `routes/web.php` | D de STUPID | 🟡 Partiel : `Tag::all()` n'est plus dupliqué. Les routes `/notes` et `/tags` existent toujours (étape 7) |
 | 6 | **Pas de vrais contrôleurs MVC** : les composants Livewire jouent à la fois le rôle de contrôleur et de vue | `app/Livewire` | MVC | 🟡 Partiel : l'API a de vrais contrôleurs. Les composants Livewire restent jusqu'à React (étape 7) |
 | 7 | **Code mort ou cassé** : import de `NoteController` (inexistant), seeder qui plante, liens de la sidebar vers le dépôt du starter kit | `routes/web.php`, `DatabaseSeeder.php`, `sidebar.blade.php` | Maintenabilité | 🟡 Partiel : import `NoteController` retiré et seeder corrigé. Liens de la sidebar non traités |
-| 8 | **Validation dispersée** : règles déclarées dans chaque composant (`$rules`, attributs `#[Validate]`), non réutilisables par une API | Composants Livewire et Volt | Duplication future | 🟡 Partiel : `NoteRequest` et `StoreTagRequest` existent pour l'API. Les règles sont encore dupliquées dans Livewire (jusqu'à l'étape 7) |
+| 8 | **Validation dispersée** : règles déclarées dans chaque composant (`$rules`, attributs `#[Validate]`), non réutilisables par une API | Composants Livewire et Volt | Duplication future | ✅ Résolu pour les notes et les tags : `NoteRequest` et `StoreTagRequest` portent les règles, que l'API et Livewire réutilisent (méthode `rules()` des composants). Les composants Volt du kit de démarrage (connexion, paramètres) gardent les leurs |
 | 9 | **Suppression silencieuse** : supprimer une note qui n'appartient pas à l'utilisateur ne fait rien et ne renvoie aucune erreur | `Notes::delete()` | Codes d'erreur explicites | ✅ Résolu : le service lève une exception (404 pour l'API et pour Livewire) |
-| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données | ⬜ Non traité (hors périmètre, voir « Pistes d'améliorations ») |
+| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données | 🟡 Partiel : index unique ajouté en base (doublons impossibles) ; les tags restent partagés entre utilisateurs (hors périmètre) |
 | 11 | **Ordre des migrations** : `notes` (clé étrangère vers `tags`) est créée avant `tags`. Ça passe sur SQLite, mais ça échouerait sur MySQL | `database/migrations` | Portabilité | ⬜ Non traité (hors périmètre) |
 | 12 | **Suppression en cascade** : supprimer un tag supprimerait toutes les notes liées | Migration `notes` (`onDelete('cascade')`) | Règle métier à confirmer | ⬜ Non traité (règle métier à confirmer) |
 | 13 | **Pas de pagination** : toutes les notes sont chargées d'un coup | `Notes::loadNotes()` | Performance future | ⬜ Non traité (hors périmètre, pagination) |
 | 14 | **Même clé flash `message`** lue par les deux composants : risque d'afficher le message d'un composant dans l'autre | `Notes.php`, `TagForm.php` | Couplage implicite | ⬜ Non traité (Livewire inchangé jusqu'à l'étape 7) |
 | 15 | **Erreurs de validation invisibles** dans le formulaire de note : le serveur refuse, l'utilisateur ne voit rien | `notes.blade.php` | Retour utilisateur | ⬜ Non traité (interface Livewire inchangée) |
 
-### 2.9 Avantages de l'architecture actuelle
+### 2.8 Avantages de l'architecture actuelle
 
 | Avantage | Pourquoi |
 |---|---|
@@ -294,7 +300,7 @@ sequenceDiagram
 | ORM clair | Eloquent et les relations `belongsTo` / `hasMany` rendent l'accès aux données lisible |
 | Rendu serveur | La page arrive déjà remplie (bon pour le référencement et pour les terminaux peu puissants) |
 
-### 2.10 Dans quelles situations cette architecture est-elle avantageuse ?
+### 2.9 Dans quelles situations cette architecture est-elle avantageuse ?
 
 - Une **application uniquement web**, sans mobile ni partenaire externe.
 - Une **petite équipe** ou un développeur seul, à l'aise en PHP.
@@ -309,24 +315,24 @@ Elle devient un frein dès qu'il faut **plusieurs clients** (web + mobile), une 
 
 ### 3.a Composants d'architecture
 
-#### Back-end refactorisé (état actuel du code)
+#### Composants de l'architecture cible : front React et back-end refactorisé
 
 ```mermaid
 flowchart LR
     subgraph CLIENTS["Clients"]
-        EXT["Front React (étape suivante),<br>app mobile, Bruno, Swagger"]
-        LWUI["Navigateur :<br>interface Livewire<br>(jusqu'à React)"]
+        WEB["Front web React<br>+ state management"]
+        MOB["App mobile"]
+        TOOLS["Bruno, Swagger UI"]
     end
 
     subgraph BACK["Back-end Laravel"]
         subgraph API["API REST (MVC)"]
-            RA["Routes<br>routes/api.php"]
-            MW["Middlewares<br>auth:sanctum, throttle"]
+            RA["Routes<br>routes/api.php (/api/v1)"]
+            MW["Middlewares<br>auth:api (JWT), throttle"]
             RQ["Form Requests<br>validation"]
             CT["Contrôleurs API<br>Auth, Note, Tag"]
             RS["API Resources<br>+ format commun"]
         end
-        LW["Composants Livewire<br>Notes, TagForm"]
         IF["Interfaces de services<br>Auth, Note, Tag"]
         SV["Services<br>AuthService, NoteService,<br>TagService"]
         MO["Modèles Eloquent<br>User, Note, Tag"]
@@ -334,19 +340,21 @@ flowchart LR
 
     DB[("SQLite")]
 
-    EXT -- "HTTP + JSON<br>jeton Bearer ou cookie (Sanctum)" --> RA
-    LWUI -- "POST /livewire/update" --> LW
+    WEB -- "HTTP + JSON<br>Authorization: Bearer JWT" --> RA
+    MOB -- "HTTP + JSON<br>Authorization: Bearer JWT" --> RA
+    TOOLS -- "HTTP + JSON" --> RA
     RA --> MW --> RQ --> CT
     CT -- "dépend de" --> IF
-    LW -- "dépend de" --> IF
     SV -. "implémente" .-> IF
     SV --> MO
     MO -- "PDO (driver SQLite)" --> DB
     CT --> RS
-    RS -- "JSON { status, message, data }" --> EXT
+    RS -- "JSON { status, message, data }" --> CLIENTS
 ```
 
-**Lecture :** un client (React, mobile, Bruno ou la page Swagger) appelle l'API en HTTP avec du JSON. La requête traverse les routes, les middlewares (authentification, limite de tentatives) et la validation, puis le contrôleur appelle un service **à travers son interface**. Le service applique la règle métier et passe par les modèles Eloquent pour lire ou écrire en base. La réponse est mise en forme par les API Resources, toujours au format `{ status, message, data }` ; les erreurs ont le même format. L'interface Livewire, conservée pendant la transition, **n'appelle pas l'API** : elle utilise directement les mêmes services.
+**Lecture :** tous les clients (le front React, une application mobile, Bruno ou la page Swagger) appellent la même API en HTTP avec du JSON, en présentant un jeton JWT. La requête traverse les routes, les middlewares (vérification du jeton, limite de tentatives) et la validation, puis le contrôleur appelle un service **à travers son interface**. Le service applique la règle métier et passe par les modèles Eloquent pour lire ou écrire en base. La réponse est mise en forme par les API Resources, toujours au format `{ status, message, data }` ; les erreurs ont le même format. Le front et le back sont **complètement séparés** : ils ne communiquent que par l'API.
+
+*Transition : tant que le front React n'est pas en place, l'interface Livewire d'origine reste en service et appelle directement les mêmes services ; elle sera supprimée une fois remplacée (voir section 4, « À supprimer »).*
 
 **Le MVC appliqué à une API :**
 
@@ -360,8 +368,8 @@ flowchart LR
 
 | Couche | Dossier | Responsabilité unique | Ce qu'elle ne fait **pas** |
 |---|---|---|---|
-| Routes | `routes/api.php` | Associer verbe + URL à une méthode de contrôleur, appliquer les middlewares | Aucune logique |
-| Middleware | `auth:sanctum`, `throttle` | Refuser les requêtes non authentifiées (401) ou trop nombreuses (429) | Aucun accès aux notes |
+| Routes | `routes/api.php` | Associer verbe + URL à une méthode de contrôleur (toutes sous `/api/v1`), appliquer les middlewares | Aucune logique |
+| Middleware | `auth:api` (vérification du jeton JWT), `throttle` | Refuser les requêtes non authentifiées (401) ou trop nombreuses (429) | Aucun accès aux notes |
 | Form Requests | `app/Http/Requests` | Valider les données entrantes (422 sinon) | Aucune écriture en base |
 | Contrôleurs | `app/Http/Controllers/Api` | Recevoir la requête validée, appeler le service, renvoyer la réponse et le code HTTP | Ni SQL ni règle métier |
 | Interfaces | `app/Services/Contracts` | Définir ce que savent faire les services (le contrat) | Aucune implémentation |
@@ -369,7 +377,6 @@ flowchart LR
 | Modèles | `app/Models` | Tables, relations, champs modifiables | Aucune règle métier |
 | API Resources | `app/Http/Resources` | Choisir les champs exposés en JSON (jamais le mot de passe ni le `user_id` des autres) | Aucune requête |
 | Format de réponse | Trait `ApiResponse` (succès) + `ApiExceptionRenderer` (erreurs), branché dans `bootstrap/app.php` | Envelopper toutes les réponses, erreurs comprises, dans `{ status, message, data }` | Aucune logique métier |
-| Composants Livewire (temporaires) | `app/Livewire` | Afficher l'interface d'origine en appelant les mêmes services que l'API | Aucun accès direct à la base |
 
 #### Arborescence actuelle (back-end)
 
@@ -406,13 +413,12 @@ app/
 │   ├── NoteService.php
 │   └── TagService.php
 ├── Models/
-│   ├── User.php                          # + HasApiTokens, + relation notes()
+│   ├── User.php                          # + JWTSubject (identité du jeton), + relation notes()
 │   ├── Note.php
 │   └── Tag.php
-├── Livewire/                             # conservé jusqu'à l'étape 7, délègue aux services
 └── Providers/AppServiceProvider.php      # lie chaque interface à son service
 routes/
-├── api.php                               # routes REST
+├── api.php                               # routes REST, toutes sous le préfixe /api/v1
 ├── web.php
 └── auth.php
 ```
@@ -427,11 +433,6 @@ classDiagram
         +store(NoteRequest)
         +update(NoteRequest, int id)
         +destroy(Request, int id)
-    }
-    class Notes {
-        <<Livewire>>
-        #NoteServiceInterface noteService
-        +boot(NoteServiceInterface, TagServiceInterface)
     }
     class NoteServiceInterface {
         <<interface>>
@@ -449,28 +450,27 @@ classDiagram
     class AuthController {
         -AuthServiceInterface authService
         +login(LoginRequest)
-        +logout(Request)
+        +logout()
         +user(Request)
     }
     class AuthServiceInterface {
         <<interface>>
-        +login(email, password) NewAccessToken
-        +logout(User) void
+        +login(email, password) string
+        +logout() void
     }
     class AuthService {
-        +login(email, password) NewAccessToken
-        +logout(User) void
+        +login(email, password) string
+        +logout() void
     }
     NoteController --> NoteServiceInterface : dépend de
-    Notes --> NoteServiceInterface : dépend de
     NoteService ..|> NoteServiceInterface : implémente
     AuthController --> AuthServiceInterface : dépend de
     AuthService ..|> AuthServiceInterface : implémente
 ```
 
 - **Avant :** `Notes.php` appelait directement `Note::create(...)` et lisait l'utilisateur avec `Auth::id()`. Il dépendait du détail (la classe concrète, la session).
-- **Après :** le contrôleur reçoit un `NoteServiceInterface` par son constructeur, le composant Livewire par sa méthode `boot()` (Livewire n'utilise pas le constructeur). `AppServiceProvider` indique à Laravel quelle classe fournir. Un test remplace d'ailleurs `NoteService` par un faux service sans toucher au contrôleur.
-- `TagController`, `TagForm` et `TagService` suivent le même schéma (`all()`, `create(array)`).
+- **Après :** le contrôleur reçoit un `NoteServiceInterface` par son constructeur. `AppServiceProvider` indique à Laravel quelle classe fournir. Un test remplace d'ailleurs `NoteService` par un faux service sans toucher au contrôleur.
+- `TagController` et `TagService` suivent le même schéma (`all()`, `create(array)`).
 
 #### Parcours d'une requête : « Créer une note » via l'API
 
@@ -480,16 +480,16 @@ Chaque participant est un fichier du projet. L'ordre est celui réellement suivi
 sequenceDiagram
     actor C as Client (React, mobile, Bruno)
     participant R as routes/api.php
-    participant A as auth:sanctum
+    participant A as auth:api (JWT)
     participant P as AppServiceProvider.php
     participant V as NoteRequest.php
     participant CT as NoteController.php
     participant S as NoteService.php
     participant M as User.php + Note.php
     participant J as NoteResource.php + ApiResponse.php
-    C->>R: POST /api/notes + jeton Bearer, { text, tag_id }
+    C->>R: POST /api/v1/notes + jeton Bearer, { text, tag_id }
     R->>A: route trouvée, middleware de la route
-    A->>A: jeton valide ? (sinon 401)
+    A->>A: jeton JWT valide et non expiré ? (sinon 401)
     A->>P: Laravel construit NoteController
     P-->>CT: injecte NoteService à la place de NoteServiceInterface
     CT->>V: paramètre NoteRequest : validation (sinon 422)
@@ -502,7 +502,7 @@ sequenceDiagram
     J-->>C: 201 { status: "success", message: "Note created.", data: { id, text, tag, dates } }
 ```
 
-À comparer avec le même parcours dans l'architecture de base (section 2.7) : la validation, la règle métier et la mise en forme sont maintenant dans trois fichiers distincts.
+À comparer avec le même parcours dans l'architecture de base (section 2.4) : la validation, la règle métier et la mise en forme sont maintenant dans trois fichiers distincts.
 
 #### Parcours d'une erreur : modifier la note d'un autre utilisateur
 
@@ -513,7 +513,7 @@ sequenceDiagram
     participant S as NoteService.php
     participant B as bootstrap/app.php
     participant E as ApiExceptionRenderer.php
-    C->>CT: PUT /api/notes/7 (note d'un autre utilisateur)
+    C->>CT: PUT /api/v1/notes/7 (note d'un autre utilisateur)
     CT->>S: update(utilisateur, 7, données)
     S->>S: $user->notes()->findOrFail(7) : introuvable dans MES notes
     S--xCT: ModelNotFoundException
@@ -527,17 +527,41 @@ Le contrôleur et le service ne fabriquent jamais de réponse d'erreur : ils lè
 #### Points clés du fonctionnement
 
 - **Isolation des notes :** le service ne cherche que dans les notes de l'utilisateur connecté (`$user->notes()`). Une note d'un autre utilisateur est donc « introuvable » : réponse 404, sans révéler qu'elle existe.
-- **Aucun appel statique dans les services et contrôleurs :** l'utilisateur est passé en paramètre ; `TagService` reçoit le modèle `Tag` par son constructeur. Seule exception assumée : `AuthService` cherche l'utilisateur par `User::where(...)`.
-- **Connexion :** `AuthService` vérifie le mot de passe et crée le jeton Sanctum ; un mauvais mot de passe répond 422. `POST /api/login` est limité à 5 tentatives par minute et par adresse IP (429).
+- **Aucun appel statique dans les services et contrôleurs :** l'utilisateur est passé en paramètre ; `TagService` reçoit le modèle `Tag` par son constructeur. `AuthService` passe par le guard JWT injecté (`attempt`, `logout`), sans appel statique.
+- **Connexion :** `AuthService` vérifie l'email et le mot de passe avec le guard JWT, qui renvoie un jeton signé valable 60 minutes ; un mauvais mot de passe répond 422. `POST /api/v1/login` est limité à 5 tentatives par minute et par adresse IP (429).
 - **Données exposées :** les API Resources listent explicitement les champs ; ni mot de passe ni `user_id` ne sortent. Les services ne reçoivent que les champs validés.
-- **Interface Livewire :** elle délègue aux services et continue de fonctionner jusqu'à son remplacement par React.
 
-#### Authentification avec Sanctum
+#### Stack technique cible par composant
 
-| Client | Mécanisme | Pourquoi |
+Même démarche que pour l'architecture de base : après les composants, la technologie qui réalise chacun d'eux.
+
+| Composant (schéma ci-dessus) | Technologie | Pourquoi ce choix |
 |---|---|---|
-| Front web servi par Laravel (React à venir) | Cookie de session, déclaré « stateful » auprès de Sanctum | Même site que l'API : pas de jeton à stocker en JavaScript. La protection CSRF de Laravel s'applique |
-| Bruno, app mobile, service externe | Jeton Bearer obtenu par `POST /api/login` | Ces clients ne partagent pas le cookie du site |
+| Clients | Front React avec state management (choix à l'étape 6) ; app mobile ; Bruno et Swagger UI pour tester | Exigés ou recommandés par les spécifications |
+| Routes | Routeur de Laravel 12 (PHP 8.4), `routes/api.php`, préfixe `/api/v1` | Framework existant conservé ; version dans l'URL pour le mobile |
+| Middlewares | **JWT** avec `php-open-source-saver/jwt-auth` (guard `api`, middleware `auth:api`) et limiteur de Laravel (`throttle:5,1`) | Un seul mécanisme pour tous les clients (web, mobile, services externes) ; bloquer les essais de mot de passe en série |
+| Form Requests | Validation de Laravel (`FormRequest`) | Validation séparée du contrôleur |
+| Contrôleurs API | Contrôleurs Laravel | Un cas d'usage par méthode |
+| Interfaces et services | Classes PHP 8.4, conteneur d'injection de Laravel (`AppServiceProvider`) | Inversion de dépendance sans bibliothèque en plus |
+| Modèles | Eloquent | ORM déjà en place (pas de couche Repository) |
+| Mise en forme JSON | API Resources (`JsonResource`), trait `ApiResponse`, `ApiExceptionRenderer` | Format `{ status, message, data }` exigé par les spécifications |
+| Base de données | SQLite par PDO ; migrations Laravel (dont l'index unique sur `tags.name`) | Base existante, suffisante pour le projet |
+| Documentation de l'API | L5-Swagger (OpenAPI 3, Swagger UI sur `/api/documentation`) | Outil reconnu, description à part des contrôleurs |
+| Tests | Pest (tests automatisés), collection Bruno (tests manuels) | Pest déjà présent ; Bruno équivalent à Postman |
+
+#### Authentification par jeton JWT
+
+Tous les clients s'authentifient de la même façon : **stateless**, sans session côté serveur.
+
+| Étape | Ce qui se passe | Où |
+|---|---|---|
+| Connexion | `POST /api/v1/login` : le guard JWT vérifie l'email et le mot de passe, puis renvoie un jeton signé | `AuthService::login()`, guard `api` (`config/auth.php`) |
+| Contenu du jeton | Trois parties (en-tête, contenu, signature). Le contenu indique l'utilisateur (`sub`) et la date d'expiration (`exp`, 60 minutes). La signature est calculée avec `JWT_SECRET` (`.env`), impossible à falsifier sans ce secret | `config/jwt.php` (`ttl` = 60) |
+| Appels suivants | Le client envoie `Authorization: Bearer <jeton>` ; `auth:api` vérifie la signature et l'expiration | `routes/api.php` |
+| Expiration | Après 60 minutes : 401, l'utilisateur se reconnecte | Test « a token expires after 60 minutes » |
+| Déconnexion | `POST /api/v1/logout` ajoute le jeton à une **liste noire** : il est refusé ensuite, même avant son expiration | `AuthService::logout()` |
+
+**Point de vigilance pour le front React (étape 7) :** le jeton devra être gardé dans le navigateur. Le plus sûr est de le garder en mémoire (dans le store) plutôt que dans `localStorage`, plus exposé en cas de faille XSS ; sa courte durée (60 minutes) limite le risque en cas de vol.
 
 #### Front-end
 
@@ -545,21 +569,21 @@ Le contrôleur et le service ne fabriquent jamais de réponse d'erreur : ils lè
 
 ### 3.b Spécifications API REST
 
-Toutes les URL commencent par `/api`. Les routes marquées 🔒 exigent d'être authentifié (cookie de session ou `Authorization: Bearer <jeton>`).
+Toutes les URL commencent par `/api/v1` (API versionnée). Les routes marquées 🔒 exigent d'être authentifié (`Authorization: Bearer <jeton JWT>`).
 
 #### Liste des endpoints
 
 | Méthode | URL | Rôle | Corps attendu | Succès | Erreurs possibles |
 |---|---|---|---|---|---|
-| POST | `/api/login` | Obtenir un jeton d'accès | `email`, `password` | 200 + jeton et utilisateur | 422, 429 |
-| POST | `/api/logout` 🔒 | Révoquer le jeton courant | — | 200 | 401 |
-| GET | `/api/user` 🔒 | Utilisateur connecté | — | 200 | 401 |
-| GET | `/api/notes` 🔒 | Mes notes avec leur tag, de la plus récente à la plus ancienne | — | 200 | 401 |
-| POST | `/api/notes` 🔒 | Créer une note | `text`, `tag_id` | 201 | 401, 422 |
-| PUT | `/api/notes/{id}` 🔒 | Modifier une de mes notes | `text`, `tag_id` | 200 | 401, 404, 422 |
-| DELETE | `/api/notes/{id}` 🔒 | Supprimer une de mes notes | — | 200 | 401, 404 |
-| GET | `/api/tags` 🔒 | Liste des tags | — | 200 | 401 |
-| POST | `/api/tags` 🔒 | Créer un tag | `name` | 201 | 401, 422 |
+| POST | `/api/v1/login` | Obtenir un jeton d'accès | `email`, `password` | 200 + jeton et utilisateur | 422, 429 |
+| POST | `/api/v1/logout` 🔒 | Révoquer le jeton courant | — | 200 | 401 |
+| GET | `/api/v1/user` 🔒 | Utilisateur connecté | — | 200 | 401 |
+| GET | `/api/v1/notes` 🔒 | Mes notes avec leur tag, de la plus récente à la plus ancienne | — | 200 | 401 |
+| POST | `/api/v1/notes` 🔒 | Créer une note | `text`, `tag_id` | 201 | 401, 422 |
+| PUT | `/api/v1/notes/{id}` 🔒 | Modifier une de mes notes | `text`, `tag_id` | 200 | 401, 404, 422 |
+| DELETE | `/api/v1/notes/{id}` 🔒 | Supprimer une de mes notes | — | 200 | 401, 404 |
+| GET | `/api/v1/tags` 🔒 | Liste des tags | — | 200 | 401 |
+| POST | `/api/v1/tags` 🔒 | Créer un tag | `name` | 201 | 401, 422 |
 
 #### Format de réponse commun
 
@@ -597,7 +621,7 @@ Erreur de validation (422) :
 |---|---|
 | 200 OK | Lecture, modification, suppression ou connexion réussie |
 | 201 Created | Création d'une note ou d'un tag |
-| 401 Unauthorized | Ni session ni jeton valide |
+| 401 Unauthorized | Jeton absent, invalide, expiré ou révoqué |
 | 404 Not Found | Route inconnue, note inexistante **ou appartenant à un autre utilisateur** (on ne révèle pas son existence) |
 | 405 Method Not Allowed | Verbe HTTP non prévu sur cette URL |
 | 422 Unprocessable Content | Données invalides |
@@ -610,61 +634,61 @@ Erreur de validation (422) :
 
 Les réponses ci-dessous ont été obtenues en appelant l'API (les dates et le jeton sont raccourcis). Toutes les requêtes envoient `Accept: application/json` ; les routes 🔒 envoient aussi `Authorization: Bearer <jeton>`.
 
-**`POST /api/login`** — corps : `{ "email": "test@example.com", "password": "password" }`
+**`POST /api/v1/login`** — corps : `{ "email": "test@example.com", "password": "password" }`
 
 ```json
-200 { "status": "success", "message": "Logged in.", "data": { "token": "1|TBE4…", "user": { "id": 1, "name": "Test User", "email": "test@example.com" } } }
+200 { "status": "success", "message": "Logged in.", "data": { "token": "eyJ0eXAiOiJKV1Qi…", "user": { "id": 1, "name": "Test User", "email": "test@example.com" } } }
 422 { "status": "error", "message": "The given data was invalid.", "data": { "errors": { "email": ["These credentials do not match our records."] } } }
 429 { "status": "error", "message": "Too Many Requests", "data": null }
 ```
 
-**`POST /api/logout`** 🔒 — sans corps
+**`POST /api/v1/logout`** 🔒 — sans corps
 
 ```json
 200 { "status": "success", "message": "Logged out.", "data": null }
 401 { "status": "error", "message": "Unauthenticated.", "data": null }
 ```
 
-**`GET /api/user`** 🔒
+**`GET /api/v1/user`** 🔒
 
 ```json
 200 { "status": "success", "message": "OK", "data": { "id": 1, "name": "Test User", "email": "test@example.com" } }
 ```
 
-**`GET /api/notes`** 🔒
+**`GET /api/v1/notes`** 🔒
 
 ```json
 200 { "status": "success", "message": "Notes retrieved.", "data": [ { "id": 11, "text": "Acheter du pain", "tag": { "id": 1, "name": "Perso" }, "created_at": "…", "updated_at": "…" } ] }
 ```
 
-**`POST /api/notes`** 🔒 — corps : `{ "text": "Acheter du pain", "tag_id": 1 }`
+**`POST /api/v1/notes`** 🔒 — corps : `{ "text": "Acheter du pain", "tag_id": 1 }`
 
 ```json
 201 { "status": "success", "message": "Note created.", "data": { "id": 11, "text": "Acheter du pain", "tag": { "id": 1, "name": "Perso" }, "created_at": "…", "updated_at": "…" } }
 422 { "status": "error", "message": "The given data was invalid.", "data": { "errors": { "text": ["The text field is required."], "tag_id": ["The selected tag id is invalid."] } } }
 ```
 
-**`PUT /api/notes/{id}`** 🔒 — corps : `{ "text": "Acheter du pain complet", "tag_id": 1 }`
+**`PUT /api/v1/notes/{id}`** 🔒 — corps : `{ "text": "Acheter du pain complet", "tag_id": 1 }`
 
 ```json
 200 { "status": "success", "message": "Note updated.", "data": { "id": 11, "text": "Acheter du pain complet", "tag": { "id": 1, "name": "Perso" }, "created_at": "…", "updated_at": "…" } }
 404 { "status": "error", "message": "Not Found", "data": null }
 ```
 
-**`DELETE /api/notes/{id}`** 🔒
+**`DELETE /api/v1/notes/{id}`** 🔒
 
 ```json
 200 { "status": "success", "message": "Note deleted.", "data": null }
 404 { "status": "error", "message": "Not Found", "data": null }
 ```
 
-**`GET /api/tags`** 🔒
+**`GET /api/v1/tags`** 🔒
 
 ```json
 200 { "status": "success", "message": "Tags retrieved.", "data": [ { "id": 1, "name": "Perso" }, { "id": 2, "name": "Travail" } ] }
 ```
 
-**`POST /api/tags`** 🔒 — corps : `{ "name": "Perso" }`
+**`POST /api/v1/tags`** 🔒 — corps : `{ "name": "Perso" }`
 
 ```json
 201 { "status": "success", "message": "Tag created.", "data": { "id": 21, "name": "Perso" } }
@@ -680,7 +704,7 @@ Une seule classe, `ApiExceptionRenderer`, transforme les erreurs des URL `api/*`
 | Outil | Rôle |
 |---|---|
 | Page Swagger (`/api/documentation`) | Décrit les 9 endpoints et permet de les appeler (« Try it out »). La description est écrite dans `app/OpenApi/`, à part des contrôleurs |
-| Tests automatisés (`tests/Feature/Api`) | 35 tests : succès et erreurs 401, 404, 422, 429 de chaque endpoint, format commun, absence de données sensibles, isolation entre utilisateurs, et remplacement du service par un faux pour vérifier que le contrôleur ne dépend que de l'interface |
+| Tests automatisés (`tests/Feature/Api`) | 37 tests : succès et erreurs 401, 404, 422, 429 de chaque endpoint, expiration du jeton après 60 minutes, contrainte d'unicité des tags en base, format commun, absence de données sensibles, isolation entre utilisateurs, et remplacement du service par un faux pour vérifier que le contrôleur ne dépend que de l'interface |
 | Collection Bruno (`docs/bruno/`) | Requêtes prêtes à rejouer à la main |
 | README, section « API REST » | Mode d'emploi, règles de validation, exemples `curl` |
 
@@ -692,14 +716,14 @@ Une seule classe, `ApiExceptionRenderer`, transforme les erreurs des URL `api/*`
 
 ## 4. Analyse de l'écart (back-end)
 
-Ce plan a été appliqué à l'étape 3. Ordre réel : corrections préalables (seeder, import mort), format de réponse commun, authentification Sanctum, services et interfaces, contrôleurs des notes puis des tags, branchement de Livewire sur les services, tests, documentation.
+Ce plan a été appliqué à l'étape 3. Ordre réel : corrections préalables (seeder, import mort), format de réponse commun, authentification JWT, services et interfaces, contrôleurs des notes puis des tags, branchement de Livewire sur les services, tests, documentation.
 
 ### À ajouter
 
 | Composant | Fichier(s) | Raison | Statut |
 |---|---|---|---|
-| Sanctum + routes API | `php artisan install:api` : installe Sanctum, crée `routes/api.php` et la migration `personal_access_tokens`, et déclare les routes dans `bootstrap/app.php` | L'API n'existe pas. Elle doit être authentifiée | ✅ Fait |
-| Mode « stateful » pour le front web | `bootstrap/app.php` (`statefulApi()`) | Le front web appelle l'API avec son cookie de session | ✅ Fait |
+| Routes API | `routes/api.php`, déclaré dans `bootstrap/app.php` | L'API n'existe pas | ✅ Fait |
+| Authentification JWT | Paquet `php-open-source-saver/jwt-auth`, guard `api` (`config/auth.php`), `config/jwt.php`, secret `JWT_SECRET` | L'API doit savoir qui l'appelle, pour tous les clients | ✅ Fait |
 | Contrôleurs API | `Api/AuthController`, `Api/NoteController`, `Api/TagController` | Un cas d'usage par méthode, sans logique métier | ✅ Fait |
 | Form Requests | `LoginRequest`, `NoteRequest`, `StoreTagRequest` | Validation réutilisable, sortie des composants Livewire | ✅ Fait |
 | Interfaces de services | `Services/Contracts/AuthServiceInterface`, `NoteServiceInterface`, `TagServiceInterface` | Inversion de dépendance | ✅ Fait |
@@ -707,20 +731,22 @@ Ce plan a été appliqué à l'étape 3. Ordre réel : corrections préalables (
 | Liaisons interface → service | `AppServiceProvider::register()` | Indiquer au conteneur quelle classe injecter | ✅ Fait |
 | API Resources | `NoteResource`, `TagResource`, `UserResource` | Contrôler les champs exposés | ✅ Fait |
 | Format commun | Trait `ApiResponse` + `ApiExceptionRenderer` branché dans `bootstrap/app.php` | `{ status, message, data }` partout, erreurs 401, 404 et 422 comprises | ✅ Fait |
-| Fonctionnalité « modifier une note » | `PUT /api/notes/{id}`, `NoteService::update()` | Couvrir le verbe PUT demandé par la consigne | ✅ Fait |
-| Collection Bruno | `docs/bruno/` (14 requêtes, environnement `local`) | Tester chaque endpoint à la main | ✅ Fait, pas encore exécutée dans Bruno |
+| Fonctionnalité « modifier une note » | `PUT /api/v1/notes/{id}`, `NoteService::update()` | Couvrir le verbe PUT demandé par la consigne | ✅ Fait |
+| Collection Bruno | `docs/bruno/` (14 requêtes, environnement `local`) | Tester chaque endpoint à la main | ✅ Fait, exécutée : 14 requêtes, 18 assertions réussies |
 | Documentation Swagger | `app/OpenApi/`, paquet L5-Swagger, page `/api/documentation` | Décrire l'API et l'appeler depuis le navigateur | ✅ Fait |
+| Versionnement de l'API | `Route::prefix('v1')` dans `routes/api.php` | Faire évoluer l'API (une future `/v2`) sans casser les applications mobiles déjà installées | ✅ Fait |
+| Index unique sur `tags.name` | Migration `add_unique_name_to_tags_table`, `TagFactory` (noms uniques) | Garantir l'absence de doublons en base, même en cas de requêtes simultanées | ✅ Fait |
 | Tests Feature de l'API | `tests/Feature/Api/*` | Succès et erreurs de chaque endpoint | ✅ Fait (dont un test avec un faux service) |
 
 ### À modifier
 
 | Composant | Modification | Statut |
 |---|---|---|
-| `app/Models/User.php` | Ajouter le trait `HasApiTokens` (Sanctum) et la relation `notes()` | ✅ Fait |
-| `app/Livewire/Notes.php`, `TagForm.php` | Remplacer les appels directs à Eloquent par les services injectés : l'interface actuelle continue de marcher, sans logique dupliquée | ✅ Fait |
+| `app/Models/User.php` | Implémenter `JWTSubject` (identité contenue dans le jeton) et ajouter la relation `notes()` | ✅ Fait |
+| `app/Livewire/Notes.php`, `TagForm.php` | Remplacer les appels directs à Eloquent par les services injectés et réutiliser les règles des Form Requests : l'interface actuelle continue de marcher, sans logique ni validation dupliquées | ✅ Fait |
 | `routes/web.php` | Retirer l'import de `NoteController`, qui ne pointe sur aucune classe existante | ✅ Fait |
 | `database/seeders/DatabaseSeeder.php` | Ajouter les `use` de `Tag` et `Note` pour que le seed fonctionne | ✅ Fait |
-| `bootstrap/app.php` | Déclarer `routes/api.php`, le mode stateful et le rendu JSON des erreurs | ✅ Fait |
+| `bootstrap/app.php` | Déclarer `routes/api.php` et le rendu JSON des erreurs | ✅ Fait |
 
 ### À supprimer
 
@@ -736,10 +762,9 @@ Ces sujets ont été identifiés dès la phase de conception d'architecture. Bie
 
 | Sujet | Statut actuel (Hors périmètre) | Pourquoi c'est une amélioration clé à prévoir | Implémentation cible recommandée |
 |---|---|---|---|
-| **Versionner l'API (`/api/v1`)** | Non implémenté : routes déclarées en `/api/*` directes selon la consigne, un seul client web en phase de refonte. | **Indispensable dès la publication de l'application mobile** : contrairement à un front web que l'on met à jour instantanément pour tout le monde, les utilisateurs mobiles ne mettent pas tous à jour leur application en même temps. Un préfixe `/v1` permet de faire évoluer le contrat d'API (ex. une `/v2`) sans casser les anciennes versions mobiles encore en circulation (*Breaking Changes*). | Préfixer les groupes de routes dans `routes/api.php` via `Route::prefix('v1')` et organiser les contrôleurs sous `App\Http\Controllers\Api\V1`. |
-| **Pagination des notes** | Non implémenté : volume de données faible en développement, l'application historique chargeait toutes les notes sans découpage. | **Vital pour les performances et la scalabilité** : si un utilisateur accumule des centaines ou milliers de notes, charger la liste complète d'un seul coup sature la mémoire du serveur, consomme inutilement le forfait 4G/5G du mobile et fige le rendu du front. | Remplacer `->get()` par `->paginate(15)` ou `->cursorPaginate(15)` dans `NoteService`, et inclure les métadonnées de pagination (`current_page`, `next_page_url`, `total`) dans `NoteResource`. Permettra un défilement infini (*infinite scroll*) côté React et mobile. |
+| **Pagination des notes** | Non implémenté : volume de données faible en développement, l'application historique chargeait toutes les notes sans découpage. | **Vital pour les performances et la scalabilité** : si un utilisateur accumule des centaines ou milliers de notes, charger la liste complète d'un seul coup sature la mémoire du serveur, consomme inutilement le forfait 4G/5G du mobile et fige le rendu du front. | Remplacer `->get()` par `->paginate(15)` ou `->cursorPaginate(15)` dans `NoteService`, et ajouter les métadonnées de pagination (`current_page`, `next_page_url`, `total`, fournies par le paginateur, pas par `NoteResource` qui formate une seule note) dans la réponse `{ status, message, data }`. Permettra un défilement infini (*infinite scroll*) côté React et mobile. |
 | **Rattacher les tags à un utilisateur** | Non implémenté : les tags sont actuellement partagés entre tous les utilisateurs, la spécification demandant de conserver les fonctionnalités existantes. | Confidentialité et personnalisation : évite qu'un utilisateur ne pollue la liste de tags des autres ou n'expose ses thématiques de notes personnelles. | Ajouter une colonne `user_id` (clé étrangère) sur la table `tags` et filtrer les requêtes de tags par utilisateur connecté dans `TagService`. |
-| **Index unique sur `tags.name` et ordre des migrations** | Non implémenté : modifier les anciennes migrations altérerait les bases SQLite existantes sans apporter de valeur fonctionnelle immédiate. | Intégrité des données au niveau du SGBD : garantit l'absence stricte de doublons même en cas d'appels API concurrents. | Créer une nouvelle migration corrective ajoutant une contrainte d'unicité : `unique('name')` tant que les tags restent globaux, `unique(['user_id', 'name'])` une fois rattachés à un utilisateur (ligne précédente). |
+| **Ordre des migrations** | Non implémenté : modifier les anciennes migrations altérerait les bases existantes. | Portabilité : `notes` (clé étrangère vers `tags`) est créée avant `tags`, ce qui échouerait sur MySQL. | Réordonner les migrations avant tout passage à MySQL. |
 
 *Écart front-end : à compléter (étape 5).*
 
@@ -752,13 +777,17 @@ Ces sujets ont été identifiés dès la phase de conception d'architecture. Bie
 | Décision | Justification |
 |---|---|
 | Rester sur Laravel | Le code existant, l'authentification et l'ORM sont déjà en place. Changer de framework n'apporterait rien au besoin |
-| MVC avec une couche Services | Les contrôleurs restent fins (S de SOLID), et la logique métier est réutilisée à la fois par l'API et par Livewire pendant la transition |
-| Interfaces pour les services | Les contrôleurs et Livewire dépendent d'abstractions (D de SOLID). L'API a pu être ajoutée sans modifier les services, et un test remplace le service par un faux sans toucher au contrôleur |
+| MVC avec une couche Services | Les contrôleurs restent fins (S de SOLID), et la logique métier est réutilisable par tout client (API aujourd'hui, et l'interface Livewire pendant la transition) |
+| Interfaces pour les services | Les contrôleurs dépendent d'abstractions (D de SOLID). L'API a pu être ajoutée sans modifier les services, et un test remplace le service par un faux sans toucher au contrôleur |
 | Pas de couche Repository | Eloquent joue déjà ce rôle. Une couche de plus pour deux entités serait de la sur-ingénierie |
 | Form Requests | Une validation par cas d'usage, séparée du contrôleur |
 | API Resources | Le contrôleur ne décide pas des champs exposés : pas de fuite de données sensibles |
-| Sanctum (cookie + jeton) | Paquet officiel. Il couvre à la fois le front web (session, CSRF) et les clients mobiles ou externes (jeton), ce qui correspond au besoin de la spec |
+| Une authentification sur l'API (absente du projet d'origine) | Les notes appartiennent chacune à un utilisateur : pour conserver cette fonctionnalité, l'API doit savoir qui l'appelle. L'authentification d'origine (session du starter kit) ne fonctionne que pour des pages web : elle est inutilisable par une application mobile ou un service externe, que les spécifications veulent pouvoir servir |
+| JWT (`php-open-source-saver/jwt-auth`), jeton de 60 minutes | **Un seul mécanisme pour tous les clients** (front React, mobile, services externes), sans session côté serveur : plus simple à expliquer et à faire évoluer. Jeton signé et à durée courte ; le logout le met en liste noire. Alternative écartée : Passport (OAuth2, trop lourd). Les spécifications n'imposent aucun mode d'authentification |
+| Limite de 5 tentatives sur `POST /api/v1/login` (`throttle:5,1`) | **Non-régression** : l'application d'origine limitait déjà la connexion web à 5 tentatives (`RateLimiter` dans le composant Volt `login`). Sans limite, l'API rouvrirait la porte aux essais de mot de passe en série |
 | 404 au lieu de 403 sur la note d'un autre utilisateur | On ne révèle pas qu'une note existe |
 | Swagger avec L5-Swagger, attributs dans `app/OpenApi/` | Outil reconnu qui sert une page Swagger UI ; la documentation vit dans ses propres fichiers, les contrôleurs ne contiennent que le HTTP (S de SOLID) |
+| API versionnée `/api/v1` (préfixe de routes seul) | Une application mobile installée n'est pas mise à jour tout de suite : la version dans l'URL permettra d'ajouter une `/v2` sans la casser. Les contrôleurs ne sont pas dupliqués dans un dossier `V1` tant qu'aucune v2 n'existe |
+| Index unique en base sur le nom des tags | La validation seule ne protège pas de deux requêtes simultanées ; la base est la dernière garantie |
 
 *Front-end et state management : à compléter (étape 6).*

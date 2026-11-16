@@ -5,7 +5,7 @@ namespace App\OpenApi;
 use OpenApi\Attributes as OA;
 
 #[OA\Get(
-    path: '/api/tags',
+    path: '/api/v1/tags',
     summary: 'Liste des tags',
     security: [['bearerAuth' => []]],
     tags: ['Tags'],
@@ -26,7 +26,7 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Post(
-    path: '/api/tags',
+    path: '/api/v1/tags',
     summary: 'Créer un tag',
     security: [['bearerAuth' => []]],
     requestBody: new OA\RequestBody(

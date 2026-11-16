@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Http\Requests\StoreTagRequest;
 use App\Services\Contracts\TagServiceInterface;
 use Livewire\Component;
 
@@ -11,13 +12,14 @@ class TagForm extends Component
 
     protected TagServiceInterface $tagService;
 
-    protected $rules = [
-        'name' => 'required|string|max:50|unique:tags,name',
-    ];
-
     public function boot(TagServiceInterface $tagService)
     {
         $this->tagService = $tagService;
+    }
+
+    protected function rules(): array
+    {
+        return (new StoreTagRequest)->rules();
     }
 
     public function save()

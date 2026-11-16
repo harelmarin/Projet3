@@ -27,5 +27,5 @@ assert {
 }
 
 script:post-response {
-  bru.setEnvVar("token", res.body.data.token);
+  bru.setVar("token", res.body.data.token);
 }

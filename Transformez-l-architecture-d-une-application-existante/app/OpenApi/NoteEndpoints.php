@@ -5,7 +5,7 @@ namespace App\OpenApi;
 use OpenApi\Attributes as OA;
 
 #[OA\Get(
-    path: '/api/notes',
+    path: '/api/v1/notes',
     summary: 'Mes notes, de la plus récente à la plus ancienne',
     security: [['bearerAuth' => []]],
     tags: ['Notes'],
@@ -26,7 +26,7 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Post(
-    path: '/api/notes',
+    path: '/api/v1/notes',
     summary: 'Créer une note',
     security: [['bearerAuth' => []]],
     requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/NoteInput')),
@@ -38,7 +38,7 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Put(
-    path: '/api/notes/{id}',
+    path: '/api/v1/notes/{id}',
     summary: 'Modifier une de mes notes',
     security: [['bearerAuth' => []]],
     requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/NoteInput')),
@@ -52,7 +52,7 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Delete(
-    path: '/api/notes/{id}',
+    path: '/api/v1/notes/{id}',
     summary: 'Supprimer une de mes notes',
     security: [['bearerAuth' => []]],
     tags: ['Notes'],

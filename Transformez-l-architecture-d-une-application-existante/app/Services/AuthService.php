@@ -2,34 +2,33 @@
 
 namespace App\Services;
 
-use App\Models\User;
 use App\Services\Contracts\AuthServiceInterface;
-use Illuminate\Contracts\Hashing\Hasher;
+use Illuminate\Contracts\Auth\Factory as AuthFactory;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Validation\ValidationException;
-use Laravel\Sanctum\NewAccessToken;
-use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthService implements AuthServiceInterface
 {
-    public function __construct(private readonly Hasher $hasher) {}
+    public function __construct(private readonly AuthFactory $auth) {}
 
-    public function login(string $email, string $password): NewAccessToken
+    public function login(string $email, string $password): string
     {
-        $user = User::where('email', $email)->first();
+        $token = $this->guard()->attempt(['email' => $email, 'password' => $password]);
 
-        if (! $user || ! $this->hasher->check($password, $user->password)) {
+        if (! $token) {
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
-        return $user->createToken('api');
+        return $token;
     }
 
-    public function logout(User $user): void
+    public function logout(): void
     {
-        $token = $user->currentAccessToken();
+        $this->guard()->logout();
+    }
 
-        if ($token instanceof PersonalAccessToken) {
-            $token->delete();
-        }
+    private function guard(): Guard
+    {
+        return $this->auth->guard('api');
     }
 }

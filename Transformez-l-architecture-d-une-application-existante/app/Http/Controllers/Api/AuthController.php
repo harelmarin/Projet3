@@ -21,19 +21,14 @@ class AuthController extends Controller
         $token = $this->authService->login($request->email, $request->password);
 
         return $this->success([
-            'token' => $token->plainTextToken,
-            'user' => new UserResource($token->accessToken->tokenable),
+            'token' => $token,
+            'user' => new UserResource($request->user('api')),
         ], 'Logged in.');
     }
 
-    public function logout(Request $request): JsonResponse
+    public function logout(): JsonResponse
     {
-        $this->authService->logout($request->user());
-
-        if ($request->hasSession()) {
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-        }
+        $this->authService->logout();
 
         return $this->success(null, 'Logged out.');
     }

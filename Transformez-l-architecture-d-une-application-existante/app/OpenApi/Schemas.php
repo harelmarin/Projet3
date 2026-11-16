@@ -40,7 +40,7 @@ use OpenApi\Attributes as OA;
 )]
 #[OA\Response(
     response: 'Unauthenticated',
-    description: 'Ni jeton ni session valide',
+    description: 'Jeton absent, invalide, expiré ou révoqué',
     content: new OA\JsonContent(ref: '#/components/schemas/Envelope', example: ['status' => 'error', 'message' => 'Unauthenticated.', 'data' => null]),
 )]
 #[OA\Response(

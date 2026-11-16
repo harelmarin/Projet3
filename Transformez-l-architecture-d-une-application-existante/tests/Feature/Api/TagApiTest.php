@@ -2,22 +2,22 @@
 
 use App\Models\Tag;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
 test('every tags endpoint requires authentication', function (string $method) {
-    $this->json($method, '/api/tags')
+    $this->json($method, '/api/v1/tags')
         ->assertStatus(401)
         ->assertExactJson(['status' => 'error', 'message' => 'Unauthenticated.', 'data' => null]);
 })->with(['GET', 'POST']);
 
 test('index lists the tags', function () {
     $tags = Tag::factory()->count(2)->create();
-    Sanctum::actingAs(User::factory()->create());
+    $this->actingAs(User::factory()->create(), 'api');
 
-    $this->getJson('/api/tags')
+    $this->getJson('/api/v1/tags')
         ->assertOk()
         ->assertJsonPath('status', 'success')
         ->assertJsonCount(2, 'data')
@@ -25,9 +25,9 @@ test('index lists the tags', function () {
 });
 
 test('store creates a tag', function () {
-    Sanctum::actingAs(User::factory()->create());
+    $this->actingAs(User::factory()->create(), 'api');
 
-    $this->postJson('/api/tags', ['name' => 'Perso'])
+    $this->postJson('/api/v1/tags', ['name' => 'Perso'])
         ->assertCreated()
         ->assertJsonPath('message', 'Tag created.')
         ->assertJsonPath('data.name', 'Perso');
@@ -37,9 +37,9 @@ test('store creates a tag', function () {
 
 test('store rejects invalid names with 422', function (array $payload) {
     Tag::factory()->create(['name' => 'Perso']);
-    Sanctum::actingAs(User::factory()->create());
+    $this->actingAs(User::factory()->create(), 'api');
 
-    $this->postJson('/api/tags', $payload)
+    $this->postJson('/api/v1/tags', $payload)
         ->assertStatus(422)
         ->assertJsonPath('status', 'error')
         ->assertJsonValidationErrors(['name'], 'data.errors');
@@ -49,3 +49,9 @@ test('store rejects invalid names with 422', function (array $payload) {
     'duplicate' => [['name' => 'Perso']],
     'too long' => [['name' => str_repeat('a', 51)]],
 ]);
+
+test('the database refuses two tags with the same name', function () {
+    Tag::factory()->create(['name' => 'Perso']);
+
+    expect(fn () => Tag::factory()->create(['name' => 'Perso']))->toThrow(QueryException::class);
+});

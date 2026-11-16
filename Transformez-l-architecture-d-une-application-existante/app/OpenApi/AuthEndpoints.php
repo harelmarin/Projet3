@@ -5,7 +5,7 @@ namespace App\OpenApi;
 use OpenApi\Attributes as OA;
 
 #[OA\Post(
-    path: '/api/login',
+    path: '/api/v1/login',
     summary: 'Obtenir un jeton d\'accès',
     tags: ['Authentification'],
     requestBody: new OA\RequestBody(
@@ -27,7 +27,7 @@ use OpenApi\Attributes as OA;
                     new OA\Schema(ref: '#/components/schemas/Envelope'),
                     new OA\Schema(properties: [
                         new OA\Property(property: 'data', properties: [
-                            new OA\Property(property: 'token', type: 'string', example: '1|abc...'),
+                            new OA\Property(property: 'token', type: 'string', description: 'Jeton JWT, valable 60 minutes', example: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...'),
                             new OA\Property(property: 'user', ref: '#/components/schemas/User'),
                         ]),
                     ]),
@@ -39,8 +39,8 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Post(
-    path: '/api/logout',
-    summary: 'Révoquer le jeton courant',
+    path: '/api/v1/logout',
+    summary: 'Invalider le jeton courant (liste noire)',
     security: [['bearerAuth' => []]],
     tags: ['Authentification'],
     responses: [
@@ -53,7 +53,7 @@ use OpenApi\Attributes as OA;
     ],
 )]
 #[OA\Get(
-    path: '/api/user',
+    path: '/api/v1/user',
     summary: 'Utilisateur connecté',
     security: [['bearerAuth' => []]],
     tags: ['Authentification'],

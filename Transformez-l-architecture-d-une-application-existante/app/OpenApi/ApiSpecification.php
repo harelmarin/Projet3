@@ -13,7 +13,8 @@ use OpenApi\Attributes as OA;
 #[OA\SecurityScheme(
     securityScheme: 'bearerAuth',
     type: 'http',
-    description: 'Jeton obtenu avec POST /api/login.',
+    description: 'Jeton JWT obtenu avec POST /api/v1/login, valable 60 minutes.',
+    bearerFormat: 'JWT',
     scheme: 'bearer',
 )]
 #[OA\Tag(name: 'Authentification')]

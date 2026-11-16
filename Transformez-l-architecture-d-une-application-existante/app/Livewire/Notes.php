@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Http\Requests\NoteRequest;
 use App\Services\Contracts\NoteServiceInterface;
 use App\Services\Contracts\TagServiceInterface;
 use Illuminate\Support\Facades\Auth;
@@ -21,17 +22,17 @@ class Notes extends Component
 
     protected TagServiceInterface $tagService;
 
-    protected $rules = [
-        'text' => 'required|string',
-        'tag_id' => 'required|exists:tags,id',
-    ];
-
     protected $listeners = ['tagCreated' => 'refreshTags'];
 
     public function boot(NoteServiceInterface $noteService, TagServiceInterface $tagService)
     {
         $this->noteService = $noteService;
         $this->tagService = $tagService;
+    }
+
+    protected function rules(): array
+    {
+        return (new NoteRequest)->rules();
     }
 
     public function mount()

@@ -14,7 +14,7 @@ Le projet consiste à faire évoluer cette application monolithique **server-dri
 - un front **React** avec state management.
 
 > **Avancement :** étapes 1 à 4 terminées : analyse de l'existant, plan de l'architecture, refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)), puis documentation d'architecture du back-end. L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React arrive aux étapes suivantes.
-> L'analyse et le plan complets sont dans [docs/architecture.md](docs/architecture.md).
+> L'analyse et le plan complets sont dans [docs/architecture.md](docs/architecture.md), exportés dans le modèle OpenClassrooms : [docs/architecture.odt](docs/architecture.odt).
 
 ---
 
@@ -78,6 +78,12 @@ cp .env.example .env
 php artisan key:generate
 ```
 
+**3 bis. Générer le secret des jetons JWT** (écrit `JWT_SECRET` dans `.env`)
+
+```bash
+php artisan jwt:secret
+```
+
 **4. Créer la base SQLite**
 
 ```bash
@@ -131,7 +137,7 @@ Le détail (cartographie des fichiers, problèmes, avantages, écart avec la cib
 
 ```mermaid
 flowchart LR
-    CL["Clients web / mobile"] -- "HTTP REST + JSON<br>cookie ou jeton Sanctum" --> RA["Routes API"]
+    CL["Clients web / mobile"] -- "HTTP REST + JSON<br>jeton JWT" --> RA["Routes API"]
     RA --> CT["Contrôleurs"]
     CT --> RQ["Form Requests"]
     CT -- "dépend de" --> IF["Interfaces de services"]
@@ -202,13 +208,14 @@ Transformez-l-architecture-d-une-application-existante/
 │   │   └── Actions/Logout.php   # déconnexion
 │   ├── Models/                  # modèles Eloquent : User, Note, Tag
 │   └── Providers/               # AppServiceProvider : liaison interface → service
-├── bootstrap/app.php            # routes, mode stateful Sanctum, rendu JSON des erreurs api/*
+├── bootstrap/app.php            # routes, rendu JSON des erreurs api/*
 ├── database/
 │   ├── migrations/              # structure des tables
 │   ├── factories/               # générateurs de données de test
 │   └── seeders/                 # jeu de données de démonstration
 ├── docs/
-│   ├── architecture.md          # documentation d'architecture (livrable)
+│   ├── architecture.md          # documentation d'architecture (source, Markdown + Mermaid)
+│   ├── architecture.odt         # la même, dans le modèle OpenClassrooms (livrable)
 │   └── bruno/                   # collection Bruno pour tester l'API à la main
 ├── resources/
 │   ├── css/app.css              # Tailwind
@@ -287,7 +294,7 @@ Voir la section [API REST](#api-rest).
 
 ## API REST
 
-Toutes les URL commencent par `/api`. Les routes marquées 🔒 exigent d'être authentifié. Le détail d'architecture est dans [docs/architecture.md § 3.b](docs/architecture.md#3b-spécifications-api-rest).
+Toutes les URL commencent par `/api/v1` : l'API est versionnée, pour pouvoir ajouter une `/v2` sans casser les applications mobiles déjà installées. Les routes marquées 🔒 exigent d'être authentifié. Le détail d'architecture est dans [docs/architecture.md § 3.b](docs/architecture.md#3b-spécifications-api-rest).
 
 ### Utiliser l'API
 
@@ -308,26 +315,28 @@ composer run dev
 ```bash
 curl -s -H "Accept: application/json" -H "Content-Type: application/json" \
   -d '{"email":"test@example.com","password":"password"}' \
-  http://localhost:8000/api/login
+  http://localhost:8000/api/v1/login
 ```
 
 **4. L'envoyer à chaque requête** dans l'en-tête `Authorization: Bearer <jeton>`.
 
 ```bash
 curl -s -H "Accept: application/json" -H "Authorization: Bearer <jeton>" \
-  http://localhost:8000/api/notes
+  http://localhost:8000/api/v1/notes
 ```
 
 Toujours envoyer `Accept: application/json`.
 
-### Deux modes d'authentification (Sanctum)
+### Authentification par jeton JWT
 
-| Client | Mécanisme |
-|---|---|
-| Front web servi par Laravel | Cookie de session (mode « stateful » de Sanctum) |
-| Bruno, curl, application mobile, service externe | Jeton `Bearer` obtenu par `POST /api/login` |
+Tous les clients (front React, application mobile, Bruno, curl, service externe) s'authentifient de la même façon :
 
-`POST /api/login` est limité à **5 tentatives par minute et par adresse IP** (réponse `429`).
+- `POST /api/v1/login` renvoie un **jeton JWT** signé, valable **60 minutes** (`JWT_TTL` dans `.env`) ;
+- chaque requête protégée l'envoie dans `Authorization: Bearer <jeton>` ;
+- après 60 minutes, l'API répond `401` : il faut se reconnecter ;
+- `POST /api/v1/logout` met le jeton en liste noire : il est refusé ensuite.
+
+`POST /api/v1/login` est limité à **5 tentatives par minute et par adresse IP** (réponse `429`).
 
 ### Format de réponse commun
 
@@ -363,15 +372,15 @@ Autres erreurs : `data` vaut `null`, par exemple `{ "status": "error", "message"
 
 | Méthode | URL | Rôle | Corps JSON | Succès | Erreurs |
 |---|---|---|---|---|---|
-| POST | `/api/login` | Obtenir un jeton | `email`, `password` | 200 : `data.token` et `data.user` | 422, 429 |
-| POST | `/api/logout` 🔒 | Révoquer le jeton courant | — | 200, `data: null` | 401 |
-| GET | `/api/user` 🔒 | Utilisateur connecté (`id`, `name`, `email`) | — | 200 | 401 |
-| GET | `/api/notes` 🔒 | Mes notes avec leur tag, de la plus récente à la plus ancienne | — | 200 | 401 |
-| POST | `/api/notes` 🔒 | Créer une note | `text`, `tag_id` | 201 | 401, 422 |
-| PUT | `/api/notes/{id}` 🔒 | Modifier une de mes notes | `text`, `tag_id` | 200 | 401, 404, 422 |
-| DELETE | `/api/notes/{id}` 🔒 | Supprimer une de mes notes | — | 200, `data: null` | 401, 404 |
-| GET | `/api/tags` 🔒 | Liste des tags | — | 200 | 401 |
-| POST | `/api/tags` 🔒 | Créer un tag | `name` | 201 | 401, 422 |
+| POST | `/api/v1/login` | Obtenir un jeton | `email`, `password` | 200 : `data.token` et `data.user` | 422, 429 |
+| POST | `/api/v1/logout` 🔒 | Invalider le jeton courant (liste noire) | — | 200, `data: null` | 401 |
+| GET | `/api/v1/user` 🔒 | Utilisateur connecté (`id`, `name`, `email`) | — | 200 | 401 |
+| GET | `/api/v1/notes` 🔒 | Mes notes avec leur tag, de la plus récente à la plus ancienne | — | 200 | 401 |
+| POST | `/api/v1/notes` 🔒 | Créer une note | `text`, `tag_id` | 201 | 401, 422 |
+| PUT | `/api/v1/notes/{id}` 🔒 | Modifier une de mes notes | `text`, `tag_id` | 200 | 401, 404, 422 |
+| DELETE | `/api/v1/notes/{id}` 🔒 | Supprimer une de mes notes | — | 200, `data: null` | 401, 404 |
+| GET | `/api/v1/tags` 🔒 | Liste des tags | — | 200 | 401 |
+| POST | `/api/v1/tags` 🔒 | Créer un tag | `name` | 201 | 401, 422 |
 
 **Règles de validation**
 
@@ -389,7 +398,7 @@ Autres erreurs : `data` vaut `null`, par exemple `{ "status": "error", "message"
 |---|---|
 | 200 OK | Lecture, modification, suppression ou connexion réussie |
 | 201 Created | Création d'une note ou d'un tag |
-| 401 Unauthorized | Ni jeton ni session valide |
+| 401 Unauthorized | Jeton absent, invalide, expiré ou déconnecté |
 | 404 Not Found | Route ou identifiant inconnu, ou **note d'un autre utilisateur** (son existence n'est pas révélée). Un identifiant non numérique répond aussi 404 |
 | 405 Method Not Allowed | Verbe HTTP non prévu sur cette URL |
 | 422 Unprocessable Content | Données invalides |
@@ -406,7 +415,7 @@ Autres erreurs : `data` vaut `null`, par exemple `{ "status": "error", "message"
 curl -s -H "Accept: application/json" -H "Authorization: Bearer <jeton>" \
   -H "Content-Type: application/json" \
   -d '{"text":"Acheter du pain","tag_id":1}' \
-  http://localhost:8000/api/notes
+  http://localhost:8000/api/v1/notes
 ```
 
 Réponse `201` : voir [Format de réponse commun](#format-de-réponse-commun).
@@ -417,14 +426,14 @@ Réponse `201` : voir [Format de réponse commun](#format-de-réponse-commun).
 curl -s -X PUT -H "Accept: application/json" -H "Authorization: Bearer <jeton>" \
   -H "Content-Type: application/json" \
   -d '{"text":"Acheter du pain complet","tag_id":1}' \
-  http://localhost:8000/api/notes/11
+  http://localhost:8000/api/v1/notes/11
 ```
 
 **Supprimer une note**
 
 ```bash
 curl -s -X DELETE -H "Accept: application/json" -H "Authorization: Bearer <jeton>" \
-  http://localhost:8000/api/notes/11
+  http://localhost:8000/api/v1/notes/11
 ```
 
 Réponse `200` : `{"status":"success","message":"Note deleted.","data":null}`. Si la note appartient à un autre utilisateur : `404` `{"status":"error","message":"Not Found","data":null}`.
@@ -437,7 +446,7 @@ Les réponses ne contiennent **jamais** de mot de passe, de jeton enregistré ni
 
 Avec le serveur lancé, ouvrir **http://localhost:8000/api/documentation** : la page liste les 9 routes, leurs corps attendus et leurs réponses.
 
-1. Ouvrir `POST /api/login`, cliquer sur **Try it out**, puis **Execute** (l'exemple contient l'utilisateur du seed).
+1. Ouvrir `POST /api/v1/login`, cliquer sur **Try it out**, puis **Execute** (l'exemple contient l'utilisateur du seed).
 2. Copier `data.token` de la réponse, cliquer sur **Authorize** et le coller.
 3. Les routes 🔒 s'exécutent ensuite avec ce jeton.
 
@@ -455,7 +464,7 @@ Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
 |---|---|
 | Swagger | http://localhost:8000/api/documentation, bouton **Try it out** |
 | Tests automatisés | `php artisan test` : le dossier `tests/Feature/Api` couvre chaque endpoint (succès, 401, 404, 422, 429) |
-| Collection Bruno | Ouvrir le dossier `docs/bruno/` dans Bruno, choisir l'environnement `local`, puis lancer les requêtes dans l'ordre. Le login enregistre le jeton, les requêtes suivantes l'utilisent |
+| Collection Bruno | Ouvrir le dossier `docs/bruno/` dans Bruno, choisir l'environnement `local`, puis lancer les requêtes dans l'ordre (ou « Run » sur la collection). Le login garde le jeton en mémoire pour les requêtes suivantes, sans l'écrire dans un fichier. En ligne de commande, depuis `docs/bruno/` : `npx @usebruno/cli@4.3.0 run --env local` (14 requêtes, 18 assertions) |
 
 ---
 
@@ -464,12 +473,12 @@ Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
 | Mesure | Fournie par |
 |---|---|
 | Authentification par session et cookie (interface web) | Starter kit Livewire de Laravel |
-| Authentification de l'API par jeton `Bearer` ou cookie | Laravel Sanctum, middleware `auth:sanctum` |
+| Authentification de l'API par jeton JWT (60 minutes, liste noire au logout) | `php-open-source-saver/jwt-auth`, guard `api`, middleware `auth:api` |
 | Protection CSRF sur les formulaires | Laravel |
-| Limitation à 5 tentatives de connexion | Composant Volt `login` (`RateLimiter`) pour le web ; middleware `throttle:5,1` pour `POST /api/login` |
+| Limitation à 5 tentatives de connexion | Composant Volt `login` (`RateLimiter`) pour le web ; middleware `throttle:5,1` pour `POST /api/v1/login` |
 | Mots de passe hachés (bcrypt) | Cast `hashed` du modèle `User` |
 | Pages protégées par les middlewares `auth` et `verified` | `routes/web.php` |
-| Routes de l'API protégées | `auth:sanctum` dans `routes/api.php` |
+| Routes de l'API protégées | `auth:api` dans `routes/api.php` |
 | Isolation des notes par utilisateur | `NoteService` ne cherche que dans `$user->notes()` : la note d'un autre utilisateur répond 404 |
 | Aucune donnée sensible exposée | `UserResource`, `NoteResource` et `TagResource` listent explicitement les champs (pas de mot de passe ni de `user_id`) |
 | Pas de fuite d'erreur technique | `ApiExceptionRenderer` : message générique pour les erreurs 500 |
@@ -490,7 +499,7 @@ npm run build
 php artisan test
 ```
 
-**Couverture :** 62 tests : authentification et paramètres du compte (27) et API REST (35, dans `tests/Feature/Api`, dont 2 qui substituent le service par un faux). Avec `npm run build` : 62 réussis (202 assertions). Sans build : 8 échouent (19 réussis, 63 assertions).
+**Couverture :** 64 tests : authentification et paramètres du compte (27) et API REST (37, dans `tests/Feature/Api`, dont 2 qui substituent le service par un faux). Avec `npm run build` : 64 réussis (204 assertions). Sans build : 8 échouent (19 réussis, 63 assertions).
 
 **Couverture de code :** pas encore mesurée. Il faut une extension de couverture (Xdebug ou PCOV), qui n'est pas installée par défaut avec PHP via Homebrew.
 
@@ -504,6 +513,9 @@ php artisan test
 | Avertissement « The lock file is not up to date » | `composer.lock` fourni légèrement décalé de `composer.json` | Sans conséquence, l'installation se termine |
 | Page blanche ou styles absents | Vite n'est pas lancé | Utiliser `composer run dev`, ou `npm run build` |
 | `Database file at path [...] does not exist` | Base SQLite non créée | `touch database/database.sqlite`, puis `php artisan migrate` |
+| `401` avec un jeton qui marchait | Jeton expiré (60 minutes) ou invalidé par un logout | Se reconnecter avec `POST /api/v1/login` |
+| `Secret is not set` ou erreur JWT | `JWT_SECRET` absent du `.env` | `php artisan jwt:secret` |
+| `php artisan migrate` échoue sur `tags_name_unique` | La base contient déjà deux tags du même nom (ancien seed) | `php artisan migrate:fresh --seed` (efface la base) |
 
 ---
 
@@ -516,23 +528,21 @@ php artisan test
 | Code existant non modifié aux étapes 1 et 2 | Consigne : analyser et planifier avant de refactoriser |
 | MVC + couche Services | Contrôleurs fins, logique métier réutilisable par l'API et par Livewire pendant la transition |
 | `ApiExceptionRenderer` séparé de `bootstrap/app.php` | Le fichier de configuration reste fin et le format d'erreur n'est défini qu'à un endroit (le trait `ApiResponse`) |
-| `AuthService` derrière `AuthServiceInterface` | Le contrôleur d'authentification ne touche ni au hash ni aux jetons : il dépend d'une interface (D de SOLID) |
+| `AuthService` derrière `AuthServiceInterface` | Le contrôleur d'authentification ne touche pas aux jetons : il dépend d'une interface (D de SOLID) |
 | `TagService` reçoit le modèle `Tag` par son constructeur | Aucun appel statique `Tag::` dans la logique métier, sans ajouter de couche Repository |
 | Interfaces de services liées dans `AppServiceProvider` | Inversion de dépendance (D de SOLID) : les contrôleurs dépendent d'abstractions |
 | Pas de couche Repository | Eloquent joue déjà ce rôle ; une couche de plus serait de la sur-ingénierie |
-| Sanctum (cookie pour le front web, jeton pour les autres clients) | Paquet officiel de Laravel, il couvre le web et le mobile |
+| JWT pour l'authentification de l'API | Un seul mécanisme, sans session, pour tous les clients (web, mobile, services externes). Jeton signé de 60 minutes, mis en liste noire au logout |
 | Swagger avec L5-Swagger, attributs dans `app/OpenApi/` | Page Swagger UI servie par l'application ; la documentation a ses propres fichiers, les contrôleurs restent fins |
+| API versionnée en `/api/v1` | Ajouter une `/v2` plus tard sans casser les clients mobiles déjà installés |
+| Index unique sur le nom des tags | La base refuse les doublons, même si deux requêtes arrivent en même temps |
 | `DELETE` répond 200 avec `data: null` | Un `204` n'a pas de corps et casserait le format `{ status, message, data }` |
 
 **Limites actuelles :**
 - le front reste Livewire : React arrive aux étapes suivantes ;
-- les règles de validation des composants Livewire dupliquent celles des Form Requests (temporaire, jusqu'au remplacement par React) ;
-- `AuthService` garde un appel statique `User::where(...)` (pas de couche Repository) ;
-- l'unicité du nom d'un tag n'est vérifiée que par la validation, pas par une contrainte en base ;
+- les jetons JWT ne se rafraîchissent pas : après 60 minutes, il faut se reconnecter ;
 - tags partagés entre tous les utilisateurs ;
-- la collection Bruno n'a pas encore été exécutée dans Bruno (les scénarios sont couverts par les tests Pest et vérifiés au `curl`).
 
 **Pistes d'améliorations futures (Backlog hors périmètre immédiat) :**
-- **Versionnement de l'API (`/api/v1`)** : non requis pour le premier client web, mais **indispensable** avant la publication de l'application mobile pour éviter de casser les anciennes versions en circulation (*breaking changes*).
 - **Pagination des notes (`cursorPaginate`)** : non bloquant pour de petits volumes, mais **essentiel pour la scalabilité** et l'économie de bande passante mobile dès que les utilisateurs créent de nombreuses notes.
 - **Isolation des tags par utilisateur** : ajout d'un `user_id` sur les tags pour garantir la confidentialité entre utilisateurs.
