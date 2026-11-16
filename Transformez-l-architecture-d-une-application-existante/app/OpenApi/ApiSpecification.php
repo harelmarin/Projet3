@@ -18,6 +18,7 @@ use OpenApi\Attributes as OA;
     scheme: 'bearer',
 )]
 #[OA\Tag(name: 'Authentification')]
+#[OA\Tag(name: 'Profil')]
 #[OA\Tag(name: 'Notes')]
 #[OA\Tag(name: 'Tags')]
 class ApiSpecification {}

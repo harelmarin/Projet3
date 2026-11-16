@@ -1,0 +1,23 @@
+meta {
+  name: Request after account deletion
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/user
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{accountToken}}
+}
+
+assert {
+  res.status: eq 401
+}

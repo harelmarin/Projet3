@@ -1,0 +1,30 @@
+meta {
+  name: Delete account
+  type: http
+  seq: 22
+}
+
+delete {
+  url: {{baseUrl}}/user
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{accountToken}}
+}
+
+body:json {
+  {
+    "password": "new-password123"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.data: isNull
+}

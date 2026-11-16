@@ -1,0 +1,31 @@
+meta {
+  name: Update profile
+  type: http
+  seq: 16
+}
+
+put {
+  url: {{baseUrl}}/user
+  body: json
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{accountToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno Renamed",
+    "email": "{{newEmail}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.name: eq Bruno Renamed
+}
