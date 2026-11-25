@@ -15,7 +15,7 @@ Le projet consiste à faire évoluer cette application monolithique **server-dri
 - une **API REST** ;
 - un front **React** avec state management.
 
-> **Avancement :** étapes 1 à 4 terminées : analyse de l'existant, plan de l'architecture, refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)), puis documentation d'architecture du back-end. L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React arrive aux étapes suivantes.
+> **Avancement :** exercice 1 terminé et exercice 2 commencé (étapes 1 et 2) : analyse de l'existant, plan de l'architecture, refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)), documentation d'architecture du back-end, analyse du front existant (voir [Front-end existant](#front-end-existant)), puis conception du front React avec son state management (voir [Front-end cible](#front-end-cible)). L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React sera réalisé à l'étape 3 de l'exercice 2.
 > L'analyse et le plan complets sont dans [docs/architecture.md](docs/architecture.md), exportés dans le modèle OpenClassrooms : [docs/architecture.odt](docs/architecture.odt).
 
 ---
@@ -25,6 +25,8 @@ Le projet consiste à faire évoluer cette application monolithique **server-dri
 1. [Prérequis](#prérequis)
 2. [Lancement rapide](#lancement-rapide)
 3. [Architecture](#architecture)
+   - [Front-end existant](#front-end-existant)
+   - [Front-end cible](#front-end-cible)
    - [Principes SOLID & STUPID](#principes-solid--stupid)
 4. [Arborescence](#arborescence)
 5. [Modèle de données](#modèle-de-données)
@@ -135,7 +137,39 @@ flowchart LR
 
 Le détail (cartographie des fichiers, problèmes, avantages, écart avec la cible) est dans [docs/architecture.md](docs/architecture.md).
 
-### Architecture back-end (MVC + services, implémentée à l'étape 3)
+### Front-end existant
+
+L'interface est produite par le serveur PHP : vues Blade, composants Livewire (`app/Livewire/Notes.php`, `TagForm.php`), pages Volt du starter kit (`resources/views/livewire/auth/*`, `settings/*`), composants visuels Flux UI. Le seul JavaScript est celui de Livewire (Alpine.js inclus) : `resources/js/app.js` est vide.
+
+| Ce qu'on observe | Conséquence |
+|---|---|
+| Un clic « Add Note » envoie à `POST /livewire/update` tout l'état du composant et reçoit tout son HTML (plus de 2 Ko), avec 7 requêtes SQL | Lourd et dépendant du réseau. Le même ajout par l'API : `{ text, tag_id }` envoyé, 4 requêtes SQL, 201 octets de JSON reçus |
+| Les pages Volt de compte contiennent encore leur propre logique (`Auth::attempt`, `Hash::make`, `User::create`…) | Doublon avec `AuthService` et `ProfileService`, qui la portent déjà pour l'API |
+| `TagForm` prévient `Notes` par un événement global (`tagCreated`) | Communication cachée entre composants |
+| Gabarits du starter kit dupliqués ou jamais utilisés | Code mort à supprimer |
+
+### Front-end cible
+
+Le front React sera dans `resources/js`, chargé par une seule vue Blade et migré page par page. Il ne parle au back-end que par l'API (JSON + JWT), comme une application mobile ; toute la logique métier reste dans les services. Pour le front web, le jeton voyagera dans un cookie `HttpOnly` posé par le serveur (voir [Authentification par jeton JWT](#authentification-par-jeton-jwt)).
+
+| Choix | Rôle |
+|---|---|
+| **Redux Toolkit** (pattern Flux) | Un store unique : utilisateur connecté dans `authSlice` (le jeton reste dans le cookie, illisible par JavaScript) |
+| **RTK Query** | Appels à l'API, cache des notes et des tags, rechargement après une modification, déconnexion sur 401 |
+| **React Router** | Une URL par page, routes protégées |
+| Dossiers `ui/`, `store/`, `services/` | Affichage, état, échanges avec l'API |
+
+```mermaid
+flowchart LR
+    UI["UI (ui/)"] -- "action" --> ST["Store Redux<br>authSlice + RTK Query"]
+    ST -- "HTTP + JSON, cookie HttpOnly" --> API["API /api/v1"]
+    API -- "{ status, message, data }" --> ST
+    ST -- "selectors" --> UI
+```
+
+Détail (organisation des fichiers, flux de données, justification) : [docs/architecture.md](docs/architecture.md), sections 3.a, 3.c, 4.2 et 5.
+
+### Architecture back-end (MVC + services, implémentée à l'étape 3 de l'exercice 1)
 
 ```mermaid
 flowchart LR
@@ -341,6 +375,8 @@ Tous les clients (front React, application mobile, Bruno, curl, service externe)
 - chaque requête protégée l'envoie dans `Authorization: Bearer <jeton>` ;
 - après 60 minutes, l'API répond `401` : il faut se reconnecter ;
 - `POST /api/v1/logout` met le jeton en liste noire : il est refusé ensuite.
+
+**Prévu pour le front React (exercice 2, étape 3) :** le même jeton sera aussi posé par le serveur dans un cookie `HttpOnly`, `Secure`, `SameSite=Strict`, que le navigateur renverra tout seul. JavaScript ne pourra pas le lire (protection contre le vol par une faille XSS) et `SameSite` bloque la faille CSRF. Le mobile, Bruno et curl gardent l'en-tête Bearer : même jeton, même guard, seul le transport change.
 
 `POST /api/v1/login` est limité à **5 tentatives par minute et par adresse IP** (réponse `429`).
 
@@ -572,7 +608,7 @@ php artisan test
 |---|---|
 | Documentation en Markdown et diagrammes Mermaid | Versionnés avec le code, affichés directement par GitHub, faciles à tenir à jour à chaque étape |
 | PHP 8.4 | Version minimale exigée par les spécifications techniques, compatible avec les dépendances verrouillées |
-| Code existant non modifié aux étapes 1 et 2 | Consigne : analyser et planifier avant de refactoriser |
+| Code existant non modifié aux étapes 1 et 2 de chaque exercice | Consigne : analyser et planifier avant de refactoriser |
 | MVC + couche Services | Contrôleurs fins, logique métier réutilisable par l'API et par Livewire pendant la transition |
 | `ApiExceptionRenderer` séparé de `bootstrap/app.php` | Le fichier de configuration reste fin et le format d'erreur n'est défini qu'à un endroit (le trait `ApiResponse`) |
 | `AuthService` derrière `AuthServiceInterface` | Le contrôleur d'authentification ne touche pas aux jetons : il dépend d'une interface (D de SOLID) |
@@ -580,6 +616,7 @@ php artisan test
 | Interfaces de services liées dans `AppServiceProvider` | Inversion de dépendance (D de SOLID) : les contrôleurs dépendent d'abstractions |
 | Pas de couche Repository | Eloquent joue déjà ce rôle ; une couche de plus serait de la sur-ingénierie |
 | JWT pour l'authentification de l'API | Un seul mécanisme, sans session, pour tous les clients (web, mobile, services externes). Jeton signé de 60 minutes, mis en liste noire au logout |
+| Jeton du front web dans un cookie `HttpOnly` (décidé à l'étape 2 de l'exercice 2) | Illisible par JavaScript, donc protégé du vol par XSS ; `SameSite=Strict` bloque la faille CSRF. Le jeton dans le store ou dans `sessionStorage` a été écarté (lisible par un script injecté), comme le refresh token (inutile avec un front sur la même adresse que l'API) |
 | Swagger avec L5-Swagger, attributs dans `app/OpenApi/` | Page Swagger UI servie par l'application ; la documentation a ses propres fichiers, les contrôleurs restent fins |
 | API versionnée en `/api/v1` | Ajouter une `/v2` plus tard sans casser les clients mobiles déjà installés |
 | Index unique sur le nom des tags | La base refuse les doublons, même si deux requêtes arrivent en même temps |
@@ -587,13 +624,12 @@ php artisan test
 | Endpoints de compte (inscription, mot de passe oublié, profil, suppression) | Les spécifications exigent que toutes les fonctionnalités restent présentes : elles doivent passer par l'API avant que React remplace les pages Livewire |
 | E-mails écrits dans le log (`MAIL_MAILER=log`) | Réglage d'origine, suffisant en développement ; un vrai envoi ne demande qu'un changement du `.env` |
 | Pas d'endpoint pour la vérification d'e-mail, la confirmation du mot de passe et l'apparence | Vérification désactivée dans l'app fournie (`MustVerifyEmail` commenté) ; confirmation inactive (aucune route n'utilise le middleware `password.confirm`), et l'API redemande le mot de passe ; apparence gérée par le navigateur |
+| Futur front React dans `resources/js` (décidé à l'étape 1 de l'exercice 2) | Migration page par page : React et Livewire cohabitent pendant la transition. Le Vite existant est réutilisé, et le front reste client-driven (il ne passe que par l'API) |
+| Redux Toolkit + RTK Query pour le state management (exercice 2, étape 2) | Solution standard recommandée par l'énoncé : un store unique, et les appels à l'API avec leur cache sans code à écrire. Zustand écarté (pas de gestion des appels ni du cache), MobX écarté (état modifiable directement, plus difficile à suivre) |
 
 **Limites actuelles :**
 - le front reste Livewire : React arrive aux étapes suivantes ;
-- le lien de l'e-mail de réinitialisation ouvre encore la page Livewire ; il pointera vers la page React à l'étape 7 (`ResetPassword::createUrlUsing`) ;
+- le lien de l'e-mail de réinitialisation ouvre encore la page Livewire ; il pointera vers la page React à l'étape 3 de l'exercice 2 (route web `password.reset` qui renvoie la vue de React, ou `ResetPassword::createUrlUsing`) ;
 - les jetons JWT ne se rafraîchissent pas : après 60 minutes, il faut se reconnecter ;
 - tags partagés entre tous les utilisateurs ;
-
-**Pistes d'améliorations futures (Backlog hors périmètre immédiat) :**
-- **Pagination des notes (`cursorPaginate`)** : non bloquant pour de petits volumes, mais **essentiel pour la scalabilité** et l'économie de bande passante mobile dès que les utilisateurs créent de nombreuses notes.
-- **Isolation des tags par utilisateur** : ajout d'un `user_id` sur les tags pour garantir la confidentialité entre utilisateurs.
+- pas de pagination : toutes les notes sont chargées d'un coup.
