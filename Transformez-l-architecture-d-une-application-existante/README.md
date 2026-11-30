@@ -3,20 +3,20 @@
 Renote est une application de prise de notes. Un utilisateur connecté peut :
 
 - créer une note et lui associer un tag ;
-- consulter ses notes, les modifier (via l'API) et les supprimer ;
+- consulter ses notes, les modifier et les supprimer ;
 - créer des tags ;
 - gérer son compte : profil, mot de passe, suppression.
 
 Un visiteur peut créer un compte, se connecter, ou réinitialiser son mot de passe s'il l'a oublié.
 
-Le projet consiste à faire évoluer cette application monolithique **server-driven** (Laravel + Livewire) vers une architecture **client-driven** :
+Le projet a fait évoluer cette application monolithique **server-driven** (Laravel + Livewire) vers une architecture **client-driven** :
 
 - un back-end **MVC** respectant les principes **SOLID** ;
 - une **API REST** ;
 - un front **React** avec state management.
 
-> **Avancement :** exercice 1 terminé et exercice 2 commencé (étapes 1 et 2) : analyse de l'existant, plan de l'architecture, refactorisation du back-end en MVC + SOLID avec une API REST (voir [API REST](#api-rest)), documentation d'architecture du back-end, analyse du front existant (voir [Front-end existant](#front-end-existant)), puis conception du front React avec son state management (voir [Front-end cible](#front-end-cible)). L'interface Livewire d'origine fonctionne toujours et utilise les mêmes services que l'API. Le front React sera réalisé à l'étape 3 de l'exercice 2.
-> L'analyse et le plan complets sont dans [docs/architecture.md](docs/architecture.md), exportés dans le modèle OpenClassrooms : [docs/architecture.odt](docs/architecture.odt).
+> **Avancement :** refonte terminée. Le back-end est en MVC + SOLID et expose une [API REST](#api-rest) protégée par JWT ; le front est une application [React](#front-end-react) (Redux Toolkit + RTK Query) qui ne passe que par cette API ; l'interface Livewire d'origine a été supprimée.
+> Analyse, plan, schémas et justification des choix : [docs/architecture.md](docs/architecture.md), exportée dans le modèle OpenClassrooms : [docs/architecture.odt](docs/architecture.odt).
 
 ---
 
@@ -25,8 +25,7 @@ Le projet consiste à faire évoluer cette application monolithique **server-dri
 1. [Prérequis](#prérequis)
 2. [Lancement rapide](#lancement-rapide)
 3. [Architecture](#architecture)
-   - [Front-end existant](#front-end-existant)
-   - [Front-end cible](#front-end-cible)
+   - [Front-end React](#front-end-react)
    - [Principes SOLID & STUPID](#principes-solid--stupid)
 4. [Arborescence](#arborescence)
 5. [Modèle de données](#modèle-de-données)
@@ -112,13 +111,13 @@ npm install
 composer run dev
 ```
 
-Ouvrir ensuite **http://localhost:8000**, puis créer un compte via **Register**.
+Ouvrir ensuite **http://localhost:8000**, puis créer un compte via **Register**. Pour un compte de démonstration (`test@example.com`, mot de passe `password`, avec 20 tags) : `php artisan migrate:fresh --seed` (efface la base).
 
 ---
 
 ## Architecture
 
-### Architecture actuelle (monolithe server-driven)
+### Architecture de base (avant la refonte)
 
 ```mermaid
 flowchart LR
@@ -129,47 +128,56 @@ flowchart LR
     M -- "PDO" --> DB[("SQLite")]
 ```
 
-**Ce qui pose problème :**
+Le serveur générait tout le HTML, la logique métier était écrite dans les composants d'interface (`Notes.php`, `TagForm.php`) et il n'existait **aucune API**. Un clic « Add Note » renvoyait tout l'état du composant et tout son HTML (7 requêtes SQL), et les composants communiquaient par un événement caché (`tagCreated`).
 
-- Le serveur génère tout le HTML.
-- La logique métier est écrite dans les composants d'interface (`app/Livewire/Notes.php`, `app/Livewire/TagForm.php`).
-- Il n'existe **aucune API**.
+### Architecture cible (réalisée)
 
-Le détail (cartographie des fichiers, problèmes, avantages, écart avec la cible) est dans [docs/architecture.md](docs/architecture.md).
+```mermaid
+flowchart LR
+    subgraph NAV["Navigateur"]
+        REACT["Front React<br>ui/ · store/ · services/"]
+    end
+    MOB["App mobile, Bruno, Swagger"]
+    subgraph BACK["Laravel"]
+        API["API REST /api/v1<br>contrôleurs · Form Requests · Resources"]
+        SV["Services<br>(derrière des interfaces)"]
+        MO["Modèles Eloquent"]
+    end
+    DB[("SQLite")]
+    REACT -- "HTTP + JSON<br>cookie HttpOnly (JWT)" --> API
+    MOB -- "HTTP + JSON<br>Authorization: Bearer" --> API
+    API --> SV --> MO -- "PDO" --> DB
+```
 
-### Front-end existant
+Le front et le back ne communiquent **que** par l'API. Laravel sert une seule page HTML (`resources/views/app.blade.php`) qui charge React ; tout l'affichage est fait dans le navigateur.
 
-L'interface est produite par le serveur PHP : vues Blade, composants Livewire (`app/Livewire/Notes.php`, `TagForm.php`), pages Volt du starter kit (`resources/views/livewire/auth/*`, `settings/*`), composants visuels Flux UI. Le seul JavaScript est celui de Livewire (Alpine.js inclus) : `resources/js/app.js` est vide.
-
-| Ce qu'on observe | Conséquence |
-|---|---|
-| Un clic « Add Note » envoie à `POST /livewire/update` tout l'état du composant et reçoit tout son HTML (plus de 2 Ko), avec 7 requêtes SQL | Lourd et dépendant du réseau. Le même ajout par l'API : `{ text, tag_id }` envoyé, 4 requêtes SQL, 201 octets de JSON reçus |
-| Les pages Volt de compte contiennent encore leur propre logique (`Auth::attempt`, `Hash::make`, `User::create`…) | Doublon avec `AuthService` et `ProfileService`, qui la portent déjà pour l'API |
-| `TagForm` prévient `Notes` par un événement global (`tagCreated`) | Communication cachée entre composants |
-| Gabarits du starter kit dupliqués ou jamais utilisés | Code mort à supprimer |
-
-### Front-end cible
-
-Le front React sera dans `resources/js`, chargé par une seule vue Blade et migré page par page. Il ne parle au back-end que par l'API (JSON + JWT), comme une application mobile ; toute la logique métier reste dans les services. Pour le front web, le jeton voyagera dans un cookie `HttpOnly` posé par le serveur (voir [Authentification par jeton JWT](#authentification-par-jeton-jwt)).
+### Front-end React
 
 | Choix | Rôle |
 |---|---|
-| **Redux Toolkit** (pattern Flux) | Un store unique : utilisateur connecté dans `authSlice` (le jeton reste dans le cookie, illisible par JavaScript) |
-| **RTK Query** | Appels à l'API, cache des notes et des tags, rechargement après une modification, déconnexion sur 401 |
-| **React Router** | Une URL par page, routes protégées |
+| **React 19** | Composants d'interface ; `ui/components/` n'affiche qu'à partir des *props* |
+| **Redux Toolkit** (pattern Flux) | Un store unique, qui contient le cache de RTK Query : utilisateur connecté, notes, tags (le jeton reste dans le cookie, illisible par JavaScript) |
+| **RTK Query** | Appels à l'API, cache, rechargement après une modification, vidage du cache sur 401 et à la déconnexion (`resources/js/services/api.js`) |
+| **React Router** | Une URL par page ; `AppLayout` renvoie les visiteurs vers la connexion |
 | Dossiers `ui/`, `store/`, `services/` | Affichage, état, échanges avec l'API |
 
 ```mermaid
 flowchart LR
-    UI["UI (ui/)"] -- "action" --> ST["Store Redux<br>authSlice + RTK Query"]
+    UI["UI (ui/)"] -- "action" --> ST["Store Redux<br>cache RTK Query"]
     ST -- "HTTP + JSON, cookie HttpOnly" --> API["API /api/v1"]
     API -- "{ status, message, data }" --> ST
-    ST -- "selectors" --> UI
+    ST -- "hooks (selectors)" --> UI
 ```
 
-Détail (organisation des fichiers, flux de données, justification) : [docs/architecture.md](docs/architecture.md), sections 3.a, 3.c, 4.2 et 5.
+| Couche | Où | Exemple |
+|---|---|---|
+| View | `ui/components/` | `NoteList` affiche les notes reçues en *props* |
+| ViewModel | `ui/pages/`, `ui/layouts/` (hooks de RTK Query) | `NotesPage` lit `useGetNotesQuery()` et déclenche `useAddNoteMutation()` |
+| Model | `store/`, `services/api.js`, puis l'API | Cache de `getNotes`, endpoint `addNote`, `NoteService` côté back |
 
-### Architecture back-end (MVC + services, implémentée à l'étape 3 de l'exercice 1)
+Détail (organisation des fichiers, flux de données, parcours d'une requête de bout en bout, justification) : [docs/architecture.md](docs/architecture.md), sections 3.a, 3.c, 4.2 et 5.
+
+### Architecture back-end (MVC + services)
 
 ```mermaid
 flowchart LR
@@ -185,7 +193,7 @@ flowchart LR
 
 | Couche | Dossier | Rôle |
 |---|---|---|
-| Routes | `routes/api.php` | Verbe + URL → méthode de contrôleur |
+| Routes | `routes/api.php` (`routes/web.php` ne fait que servir React) | Verbe + URL → méthode de contrôleur |
 | Contrôleurs | `app/Http/Controllers/Api` | Un cas d'usage par méthode, sans SQL ni règle métier |
 | Validation | `app/Http/Requests` | Règles des données entrantes (422) |
 | Services | `app/Services` (+ `Contracts/` pour les interfaces) | Logique métier |
@@ -204,7 +212,7 @@ Ce projet met en pratique la transition d'un code legacy sujet aux anti-patterns
 | **O** | **Open / Closed** *(Ouvert / Fermé)* | Ouvert à l'extension, fermé à la modification. | On change d'implémentation sans toucher au contrôleur : une ligne dans `AppServiceProvider` (ou `bind()` dans un test) branche un autre `NoteService`. Les endpoints de compte ont été ajoutés en **nouveaux fichiers** (`ProfileController`, `ProfileService`) sans modifier les notes ni les tags. Limite : `AuthServiceInterface` a dû être agrandie pour l'inscription et le reset. |
 | **L** | **Liskov Substitution** *(Substitution de Liskov)* | Une sous-classe ou implémentation doit pouvoir remplacer sa classe parente sans casser le système. | Toute implémentation de `NoteServiceInterface` doit respecter son contrat : mêmes types, et mêmes exceptions (`ModelNotFoundException` quand la note n'appartient pas à l'utilisateur). Démonstration : `tests/Feature/Api/NoteServiceSubstitutionTest.php` remplace `NoteService` par un `FakeNoteService` ; le contrôleur répond à l'identique (200, 201, 404). |
 | **I** | **Interface Segregation** *(Ségrégation des interfaces)* | Préférer plusieurs interfaces petites et ciblées plutôt qu'une grosse interface "fourre-tout". | Quatre petites interfaces par sujet dans `app/Services/Contracts/` : notes (4 méthodes), tags (2), profil (3), accès (5). Chaque contrôleur ne dépend que de ce qu'il utilise : `TagController` ne voit que `TagServiceInterface`. |
-| **D** | **Dependency Inversion** *(Inversion des dépendances)* | Dépendre d'abstractions (interfaces), jamais d'implémentations concrètes. | Les contrôleurs reçoivent leurs interfaces de services par le constructeur ; les composants Livewire les reçoivent dans `boot()` (Livewire ne résout pas le constructeur). `AuthService` reçoit des interfaces du framework (guard JWT, *password broker*, répartiteur d'événements) au lieu des façades. Plus aucun appel statique `Note::`, `Tag::`, `Auth::` ou `Password::` dans les services et contrôleurs. |
+| **D** | **Dependency Inversion** *(Inversion des dépendances)* | Dépendre d'abstractions (interfaces), jamais d'implémentations concrètes. | Les contrôleurs reçoivent leurs interfaces de services par le constructeur. Côté front, les pages dépendent des hooks de `services/api.js`, jamais de `fetch` ni de l'adresse de l'API. `AuthService` reçoit des interfaces du framework (guard JWT, *password broker*, répartiteur d'événements) au lieu des façades. Plus aucun appel statique `Note::`, `Tag::`, `Auth::` ou `Password::` dans les services et contrôleurs. |
 
 ---
 
@@ -231,44 +239,43 @@ Transformez-l-architecture-d-une-application-existante/
 │   ├── Http/
 │   │   ├── Controllers/
 │   │   │   ├── Api/             # AuthController, ProfileController, NoteController, TagController
-│   │   │   ├── Concerns/ApiResponse.php   # format de réponse commun
-│   │   │   └── Auth/VerifyEmailController.php   # vérification de l'e-mail
+│   │   │   └── Concerns/        # ApiResponse (format commun), TokenCookie (cookie HttpOnly du front web)
 │   │   ├── Requests/            # LoginRequest, RegisterRequest, ForgotPasswordRequest, ResetPasswordRequest,
 │   │   │                        # UpdateProfileRequest, UpdatePasswordRequest, DeleteAccountRequest, NoteRequest, StoreTagRequest
 │   │   └── Resources/           # UserResource, NoteResource, TagResource
 │   ├── Services/
 │   │   ├── Contracts/           # interfaces : Auth, Profile, Note, Tag
 │   │   └── AuthService.php, ProfileService.php, NoteService.php, TagService.php   # règles métier
-│   ├── Livewire/
-│   │   ├── Notes.php            # interface des notes, délègue aux services
-│   │   ├── TagForm.php          # interface des tags, délègue au service
-│   │   └── Actions/Logout.php   # déconnexion
 │   ├── Models/                  # modèles Eloquent : User, Note, Tag
 │   └── Providers/               # AppServiceProvider : liaison interface → service
 ├── bootstrap/app.php            # routes, rendu JSON des erreurs api/*
-├── database/
-│   ├── migrations/              # structure des tables
-│   ├── factories/               # générateurs de données de test
-│   └── seeders/                 # jeu de données de démonstration
+├── database/                    # migrations, factories, seeders
 ├── docs/
 │   ├── architecture.md          # documentation d'architecture (source, Markdown + Mermaid)
 │   ├── architecture.odt         # la même, dans le modèle OpenClassrooms (livrable)
 │   └── bruno/                   # collection Bruno pour tester l'API à la main
 ├── resources/
-│   ├── css/app.css              # Tailwind
-│   ├── js/app.js                # point d'entrée Vite (vide)
-│   └── views/
-│       ├── dashboard.blade.php  # page qui assemble les composants notes et tags
-│       ├── livewire/            # vues Livewire + composants Volt (auth, settings)
-│       └── components/          # layouts et composants Blade
+│   ├── css/app.css              # Tailwind (+ classe .field commune aux champs)
+│   ├── views/app.blade.php      # seule vue : la coquille qui charge React
+│   └── js/
+│       ├── app.jsx              # point d'entrée : store, routeur, thème
+│       ├── router.jsx           # une route par page
+│       ├── store/store.js       # store Redux unique
+│       ├── services/            # api.js (RTK Query), apiErrors.js, theme.js
+│       └── ui/
+│           ├── layouts/         # AuthLayout, AppLayout, SettingsLayout
+│           ├── pages/           # Home, Login, Register, ForgotPassword, ResetPassword, Notes, Profile, Password, Appearance
+│           └── components/      # NoteForm, NoteList, NoteItem, TagSelect, TagForm, DeleteAccountForm, TextField…
 ├── routes/
-│   ├── web.php                  # pages de l'application
 │   ├── api.php                  # API REST (préfixe /api/v1)
-│   └── auth.php                 # pages d'authentification
-├── tests/                       # tests Pest (authentification, paramètres, API dans Feature/Api)
+│   └── web.php                  # sert React (route password.reset + attrape-tout)
+├── tests/                       # tests Pest : Feature/Api (API), FrontRoutesTest (routes web)
+├── vite.config.js               # Vite, plugin React, configuration de Vitest
 ├── composer.json                # dépendances PHP et scripts (dev, test)
-└── package.json                 # dépendances front (Vite, Tailwind)
+└── package.json                 # dépendances front et scripts (dev, build, test)
 ```
+
+Les tests du front (`*.test.js(x)`) sont placés à côté des fichiers qu'ils testent, dans `resources/js/`.
 
 ---
 
@@ -313,18 +320,17 @@ La table technique `password_reset_tokens` (déjà présente à l'origine) garde
 
 ## Routes
 
-### Pages web existantes
+### Pages de l'application (React)
 
-| Méthode | URL | Accès | Rôle |
-|---|---|---|---|
-| GET | `/` | public | Page d'accueil |
-| GET | `/login`, `/register`, `/forgot-password`, `/reset-password/{token}` | invité | Authentification (composants Volt) |
-| GET | `/dashboard` | connecté (le middleware `verified` est présent mais inactif : `MustVerifyEmail` est commenté dans `User.php`) | Notes et tags |
-| GET | `/notes`, `/tags` | connecté | Même vue que `/dashboard` |
-| GET | `/settings/profile`, `/settings/password`, `/settings/appearance` | connecté | Paramètres du compte |
-| GET | `/verify-email`, `/confirm-password` | connecté | Pages présentes mais **jamais déclenchées** dans l'app fournie (voir `docs/architecture.md` §1.1) |
-| POST | `/logout` | connecté | Déconnexion |
-| POST | `/livewire/update` | selon le composant | Actions Livewire (ajout et suppression de notes, ajout de tags) |
+| URL | Accès | Page |
+|---|---|---|
+| `/` | public | Accueil |
+| `/login`, `/register`, `/forgot-password`, `/reset-password/{token}` | visiteur (un utilisateur connecté est renvoyé vers `/dashboard`) | Connexion, inscription, mot de passe oublié, réinitialisation |
+| `/dashboard` | connecté (sinon renvoi vers `/login`) | Notes et tags |
+| `/settings/profile`, `/settings/password`, `/settings/appearance` | connecté | Réglages du compte |
+| toute autre URL | — | Renvoi vers `/dashboard` |
+
+Côté Laravel, `routes/web.php` sert la même page (`app.blade.php`) pour toutes ces URL, sauf `/api/*`, `/docs` et `/up` ; c'est React Router qui affiche la bonne page. La route `/reset-password/{token}` est nommée `password.reset` : Laravel s'en sert pour construire le lien de l'e-mail. La vraie protection reste l'API : sans jeton valide, elle répond `401`.
 
 ### Routes de l'API
 
@@ -369,14 +375,14 @@ Toujours envoyer `Accept: application/json`.
 
 ### Authentification par jeton JWT
 
-Tous les clients (front React, application mobile, Bruno, curl, service externe) s'authentifient de la même façon :
+Tous les clients (front React, application mobile, Bruno, curl, service externe) utilisent le même jeton :
 
 - `POST /api/v1/login` renvoie un **jeton JWT** signé, valable **60 minutes** (`JWT_TTL` dans `.env`) ;
-- chaque requête protégée l'envoie dans `Authorization: Bearer <jeton>` ;
+- chaque requête protégée l'envoie dans `Authorization: Bearer <jeton>` (mobile, Bruno, curl) ou dans un cookie (front web, voir ci-dessous) ;
 - après 60 minutes, l'API répond `401` : il faut se reconnecter ;
 - `POST /api/v1/logout` met le jeton en liste noire : il est refusé ensuite.
 
-**Prévu pour le front React (exercice 2, étape 3) :** le même jeton sera aussi posé par le serveur dans un cookie `HttpOnly`, `Secure`, `SameSite=Strict`, que le navigateur renverra tout seul. JavaScript ne pourra pas le lire (protection contre le vol par une faille XSS) et `SameSite` bloque la faille CSRF. Le mobile, Bruno et curl gardent l'en-tête Bearer : même jeton, même guard, seul le transport change.
+**Front web :** à la connexion et à l'inscription, le serveur pose aussi le jeton dans un cookie `HttpOnly`, `Secure` (si `SESSION_SECURE_COOKIE=true`) et `SameSite=Strict`, que le navigateur renvoie tout seul ; la déconnexion et la suppression du compte l'effacent. JavaScript ne peut pas le lire (protection contre le vol par une faille XSS) et `SameSite` bloque la faille CSRF. Le mobile, Bruno et curl gardent l'en-tête Bearer : même jeton, même guard, seul le transport change.
 
 `POST /api/v1/login` est limité à **5 tentatives par minute et par adresse IP** (réponse `429`).
 
@@ -552,12 +558,12 @@ Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
 
 | Mesure | Fournie par |
 |---|---|
-| Authentification par session et cookie (interface web) | Starter kit Livewire de Laravel |
 | Authentification de l'API par jeton JWT (60 minutes, liste noire au logout) | `php-open-source-saver/jwt-auth`, guard `api`, middleware `auth:api` |
-| Protection CSRF sur les formulaires | Laravel |
-| Limitation à 5 tentatives de connexion | Composant Volt `login` (`RateLimiter`) pour le web ; middleware `throttle:5,1` pour `POST /api/v1/login` |
+| Jeton du front web illisible par JavaScript | Cookie `HttpOnly`, `SameSite=Strict` (trait `TokenCookie`) : une faille XSS ne permet pas de le voler, et le cookie n'est jamais envoyé par un autre site (CSRF) |
+| Limitation à 5 tentatives de connexion | Middleware `throttle:5,1` sur `POST /api/v1/login` |
 | Mots de passe hachés (bcrypt) | Cast `hashed` du modèle `User` |
-| Pages protégées par les middlewares `auth` et `verified` | `routes/web.php` |
+| Pages protégées côté front | `AppLayout` renvoie vers `/login` si `GET /api/v1/user` échoue ; la vraie protection reste `auth:api` |
+| Pas de HTML injecté dans les pages | React échappe tout texte affiché |
 | Routes de l'API protégées | `auth:api` dans `routes/api.php` |
 | Isolation des notes par utilisateur | `NoteService` ne cherche que dans `$user->notes()` : la note d'un autre utilisateur répond 404 |
 | Aucune donnée sensible exposée | `UserResource`, `NoteResource` et `TagResource` listent explicitement les champs (pas de mot de passe ni de `user_id`) |
@@ -572,7 +578,7 @@ Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
 
 ## Tests
 
-Les pages chargent Vite : lancer d'abord le build front, sinon 8 tests échouent (« Vite manifest not found »).
+Les tests des routes web affichent la page React, qui charge Vite : lancer d'abord le build front, sinon ils échouent (« Vite manifest not found »).
 
 ```bash
 npm run build
@@ -582,9 +588,20 @@ npm run build
 php artisan test
 ```
 
-**Couverture :** 86 tests : pages d'authentification et de paramètres du compte d'origine (27) et API REST (59, dans `tests/Feature/Api`, dont 2 qui substituent le service par un faux). Avec `npm run build` : 86 réussis (292 assertions). Sans build, les 8 tests qui affichent une page échouent.
+```bash
+npm test
+```
 
-**Couverture de code :** pas encore mesurée. Il faut une extension de couverture (Xdebug ou PCOV), qui n'est pas installée par défaut avec PHP via Homebrew.
+| Suite | Nombre | Ce qu'elle vérifie |
+|---|---|---|
+| API (Pest, `tests/Feature/Api`) | 64 | Succès et erreurs (401, 404, 422, 429) de chaque endpoint, format commun, isolation entre utilisateurs, expiration et liste noire du jeton, cookie `HttpOnly`, substitution du service par un faux |
+| Routes web (Pest, `tests/Feature/FrontRoutesTest.php`) | 8 | Toute URL du front sert React, le lien de l'e-mail ouvre la page React, l'API n'est pas capturée et répond 401 même sans en-tête `Accept: application/json` |
+| Exemples (Pest) | 2 | Tests fournis avec Laravel |
+| Front (Vitest + Testing Library) | 29 | Chaque page appelle le bon endpoint avec le bon corps, affiche les erreurs 422, se met à jour après une modification ; connexion, déconnexion et 401 |
+
+Résultat : 74 tests Pest (264 assertions) et 29 tests Vitest réussis.
+
+**Couverture de code :** pas mesurée. Il faut une extension de couverture (Xdebug ou PCOV), qui n'est pas installée par défaut avec PHP via Homebrew.
 
 ---
 
@@ -595,6 +612,8 @@ php artisan test
 | `composer install` échoue avec « your php version (8.5…) does not satisfy that requirement » | PHP 8.5 est trop récent pour `composer.lock` | Installer PHP 8.4 (voir [Prérequis](#prérequis)) |
 | Avertissement « The lock file is not up to date » | `composer.lock` fourni légèrement décalé de `composer.json` | Sans conséquence, l'installation se termine |
 | Page blanche ou styles absents | Vite n'est pas lancé | Utiliser `composer run dev`, ou `npm run build` |
+| Les appels à l'API partent vers `/undefined/...` | `VITE_API_URL` absent du `.env` | Ajouter `VITE_API_URL=/api/v1` (comme dans `.env.example`), puis relancer Vite |
+| Après connexion, retour immédiat à la page de connexion | `SESSION_SECURE_COOKIE=true` sans HTTPS : le navigateur refuse le cookie `Secure`, l'API ne reçoit pas le jeton | En local, laisser `SESSION_SECURE_COOKIE` vide ; en production, servir le site en HTTPS |
 | `Database file at path [...] does not exist` | Base SQLite non créée | `touch database/database.sqlite`, puis `php artisan migrate` |
 | `401` avec un jeton qui marchait | Jeton expiré (60 minutes) ou invalidé par un logout | Se reconnecter avec `POST /api/v1/login` |
 | `Secret is not set` ou erreur JWT | `JWT_SECRET` absent du `.env` | `php artisan jwt:secret` |
@@ -608,8 +627,8 @@ php artisan test
 |---|---|
 | Documentation en Markdown et diagrammes Mermaid | Versionnés avec le code, affichés directement par GitHub, faciles à tenir à jour à chaque étape |
 | PHP 8.4 | Version minimale exigée par les spécifications techniques, compatible avec les dépendances verrouillées |
-| Code existant non modifié aux étapes 1 et 2 de chaque exercice | Consigne : analyser et planifier avant de refactoriser |
-| MVC + couche Services | Contrôleurs fins, logique métier réutilisable par l'API et par Livewire pendant la transition |
+| Code existant non modifié aux étapes 1 et 2 de chaque exercice | Consigne : analyser et planifier avant de modifier |
+| MVC + couche Services | Contrôleurs fins, logique métier réutilisable par tout client (front React, mobile) |
 | `ApiExceptionRenderer` séparé de `bootstrap/app.php` | Le fichier de configuration reste fin et le format d'erreur n'est défini qu'à un endroit (le trait `ApiResponse`) |
 | `AuthService` derrière `AuthServiceInterface` | Le contrôleur d'authentification ne touche pas aux jetons : il dépend d'une interface (D de SOLID) |
 | `TagService` reçoit le modèle `Tag` par son constructeur | Aucun appel statique `Tag::` dans la logique métier, sans ajouter de couche Repository |
@@ -621,15 +640,16 @@ php artisan test
 | API versionnée en `/api/v1` | Ajouter une `/v2` plus tard sans casser les clients mobiles déjà installés |
 | Index unique sur le nom des tags | La base refuse les doublons, même si deux requêtes arrivent en même temps |
 | `DELETE` répond 200 avec `data: null` | Un `204` n'a pas de corps et casserait le format `{ status, message, data }` |
-| Endpoints de compte (inscription, mot de passe oublié, profil, suppression) | Les spécifications exigent que toutes les fonctionnalités restent présentes : elles doivent passer par l'API avant que React remplace les pages Livewire |
+| Endpoints de compte (inscription, mot de passe oublié, profil, suppression) | Les spécifications exigent que toutes les fonctionnalités restent présentes : elles devaient passer par l'API pour que React remplace les pages Livewire |
 | E-mails écrits dans le log (`MAIL_MAILER=log`) | Réglage d'origine, suffisant en développement ; un vrai envoi ne demande qu'un changement du `.env` |
 | Pas d'endpoint pour la vérification d'e-mail, la confirmation du mot de passe et l'apparence | Vérification désactivée dans l'app fournie (`MustVerifyEmail` commenté) ; confirmation inactive (aucune route n'utilise le middleware `password.confirm`), et l'API redemande le mot de passe ; apparence gérée par le navigateur |
-| Futur front React dans `resources/js` (décidé à l'étape 1 de l'exercice 2) | Migration page par page : React et Livewire cohabitent pendant la transition. Le Vite existant est réutilisé, et le front reste client-driven (il ne passe que par l'API) |
-| Redux Toolkit + RTK Query pour le state management (exercice 2, étape 2) | Solution standard recommandée par l'énoncé : un store unique, et les appels à l'API avec leur cache sans code à écrire. Zustand écarté (pas de gestion des appels ni du cache), MobX écarté (état modifiable directement, plus difficile à suivre) |
+| Front React dans `resources/js` | Le Vite existant est réutilisé et le front est servi depuis la même adresse que l'API (pas de CORS, cookie `SameSite=Strict`). Il reste client-driven : il ne passe que par l'API |
+| Construction sur `/app`, puis bascule | Livewire (session) et React (cookie) ne partageaient pas la connexion : React a été construit page par page sur une adresse temporaire, puis a repris les adresses d'origine, et Livewire a été supprimé |
+| Redux Toolkit + RTK Query pour le state management | Solution standard recommandée par l'énoncé : un store unique, et les appels à l'API avec leur cache sans code à écrire. Zustand écarté (pas de gestion des appels ni du cache), MobX écarté (état modifiable directement, plus difficile à suivre) |
+| Pas d'`authSlice` | L'utilisateur vient du cache de `GET /api/v1/user` : il n'est pas gardé deux fois |
+| Composants d'affichage sans appel à l'API | Ils ne reçoivent que des *props* : simples à tester et à réutiliser |
 
 **Limites actuelles :**
-- le front reste Livewire : React arrive aux étapes suivantes ;
-- le lien de l'e-mail de réinitialisation ouvre encore la page Livewire ; il pointera vers la page React à l'étape 3 de l'exercice 2 (route web `password.reset` qui renvoie la vue de React, ou `ResetPassword::createUrlUsing`) ;
-- les jetons JWT ne se rafraîchissent pas : après 60 minutes, il faut se reconnecter ;
+- les jetons JWT ne se rafraîchissent pas : après 60 minutes, il faut se reconnecter ; « Se souvenir de moi », présent sur l'ancienne page de connexion, n'a donc pas été repris ;
 - tags partagés entre tous les utilisateurs ;
 - pas de pagination : toutes les notes sont chargées d'un coup.

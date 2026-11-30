@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\ApiResponse;
+use App\Http\Controllers\Concerns\TokenCookie;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeleteAccountRequest;
 use App\Http\Requests\UpdatePasswordRequest;
@@ -14,7 +15,7 @@ use Illuminate\Http\JsonResponse;
 
 class ProfileController extends Controller
 {
-    use ApiResponse;
+    use ApiResponse, TokenCookie;
 
     public function __construct(
         private readonly ProfileServiceInterface $profileService,
@@ -42,6 +43,6 @@ class ProfileController extends Controller
         $this->authService->logout();
         $this->profileService->delete($user);
 
-        return $this->success(null, 'Account deleted.');
+        return $this->withoutTokenCookie($this->success(null, 'Account deleted.'));
     }
 }

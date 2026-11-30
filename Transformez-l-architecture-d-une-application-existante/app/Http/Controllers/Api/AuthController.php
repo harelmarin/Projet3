@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\ApiResponse;
+use App\Http\Controllers\Concerns\TokenCookie;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ForgotPasswordRequest;
 use App\Http\Requests\LoginRequest;
@@ -15,7 +16,7 @@ use Illuminate\Http\Request;
 
 class AuthController extends Controller
 {
-    use ApiResponse;
+    use ApiResponse, TokenCookie;
 
     public function __construct(private readonly AuthServiceInterface $authService) {}
 
@@ -23,27 +24,27 @@ class AuthController extends Controller
     {
         $token = $this->authService->register($request->validated());
 
-        return $this->success([
+        return $this->withTokenCookie($this->success([
             'token' => $token,
             'user' => new UserResource($request->user('api')),
-        ], 'Registered.', 201);
+        ], 'Registered.', 201), $token);
     }
 
     public function login(LoginRequest $request): JsonResponse
     {
         $token = $this->authService->login($request->email, $request->password);
 
-        return $this->success([
+        return $this->withTokenCookie($this->success([
             'token' => $token,
             'user' => new UserResource($request->user('api')),
-        ], 'Logged in.');
+        ], 'Logged in.'), $token);
     }
 
     public function logout(): JsonResponse
     {
         $this->authService->logout();
 
-        return $this->success(null, 'Logged out.');
+        return $this->withoutTokenCookie($this->success(null, 'Logged out.'));
     }
 
     public function user(Request $request): JsonResponse
