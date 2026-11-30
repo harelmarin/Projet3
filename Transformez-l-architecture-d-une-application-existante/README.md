@@ -81,10 +81,10 @@ cp .env.example .env
 php artisan key:generate
 ```
 
-**3 bis. Générer le secret des jetons JWT** (écrit `JWT_SECRET` dans `.env`)
+**3 bis. Générer le secret des jetons JWT** (écrit `JWT_SECRET` dans `.env` ; `--force` évite la question de confirmation, posée parce que la ligne `JWT_SECRET=` existe déjà, même vide)
 
 ```bash
-php artisan jwt:secret
+php artisan jwt:secret --force
 ```
 
 **4. Créer la base SQLite**
@@ -616,7 +616,8 @@ Résultat : 74 tests Pest (264 assertions) et 29 tests Vitest réussis.
 | Après connexion, retour immédiat à la page de connexion | `SESSION_SECURE_COOKIE=true` sans HTTPS : le navigateur refuse le cookie `Secure`, l'API ne reçoit pas le jeton | En local, laisser `SESSION_SECURE_COOKIE` vide ; en production, servir le site en HTTPS |
 | `Database file at path [...] does not exist` | Base SQLite non créée | `touch database/database.sqlite`, puis `php artisan migrate` |
 | `401` avec un jeton qui marchait | Jeton expiré (60 minutes) ou invalidé par un logout | Se reconnecter avec `POST /api/v1/login` |
-| `Secret is not set` ou erreur JWT | `JWT_SECRET` absent du `.env` | `php artisan jwt:secret` |
+| `Secret is not set` ou erreur JWT | `JWT_SECRET` vide dans le `.env` | `php artisan jwt:secret --force` |
+| `php artisan jwt:secret` répond « Phew... No changes were made to your secret key » | Question de confirmation laissée sur sa réponse par défaut (`no`) | `php artisan jwt:secret --force` |
 | `php artisan migrate` échoue sur `tags_name_unique` | La base contient déjà deux tags du même nom (ancien seed) | `php artisan migrate:fresh --seed` (efface la base) |
 
 ---
