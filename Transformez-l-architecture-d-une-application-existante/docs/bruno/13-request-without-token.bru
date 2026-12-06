@@ -17,3 +17,7 @@ headers {
 assert {
   res.status: eq 401
 }
+
+script:pre-request {
+  await bru.cookies.delete("token");
+}
