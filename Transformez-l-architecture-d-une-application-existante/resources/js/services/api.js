@@ -33,10 +33,12 @@ export const api = createApi({
         }),
         login: builder.mutation({
             query: (credentials) => ({ url: '/login', method: 'POST', body: credentials }),
+            transformResponse: ({ user }) => user,
             invalidatesTags: onSuccess('User'),
         }),
         register: builder.mutation({
             query: (account) => ({ url: '/register', method: 'POST', body: account }),
+            transformResponse: ({ user }) => user,
             invalidatesTags: onSuccess('User'),
         }),
         logout: builder.mutation({

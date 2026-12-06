@@ -33,6 +33,7 @@ Le projet a fait évoluer cette application monolithique **server-driven** (Lara
 7. [API REST](#api-rest)
 8. [Sécurité](#sécurité)
 9. [Tests](#tests)
+   - [Couverture de code](#couverture-de-code)
 10. [Dépannage](#dépannage)
 11. [Choix techniques et limites](#choix-techniques-et-limites)
 
@@ -159,6 +160,9 @@ Le front et le back ne communiquent **que** par l'API. Laravel sert une seule pa
 | **Redux Toolkit** (pattern Flux) | Un store unique, qui contient le cache de RTK Query : utilisateur connecté, notes, tags (le jeton reste dans le cookie, illisible par JavaScript) |
 | **RTK Query** | Appels à l'API, cache, rechargement après une modification, vidage du cache sur 401 et à la déconnexion (`resources/js/services/api.js`) |
 | **React Router** | Une URL par page ; `AppLayout` renvoie les visiteurs vers la connexion |
+| **shadcn/ui** | Composants d'interface écrits en Tailwind (carte, champ, libellé, bouton), copiés dans `ui/components/ui/` : pages d'accès |
+| **React Hook Form + Zod** | Formulaires d'accès : valeurs, erreurs et envoi gérés par la bibliothèque ; règles Zod identiques à celles du back (`services/authSchemas.js`), vérifiées pendant la saisie |
+| **zxcvbn-ts** | Robustesse du mot de passe à l'inscription et à la réinitialisation, chargée à la demande (`services/passwordStrength.js`) |
 | Dossiers `ui/`, `store/`, `services/` | Affichage, état, échanges avec l'API |
 
 ```mermaid
@@ -175,7 +179,7 @@ flowchart LR
 | ViewModel | `ui/pages/`, `ui/layouts/` (hooks de RTK Query) | `NotesPage` lit `useGetNotesQuery()` et déclenche `useAddNoteMutation()` |
 | Model | `store/`, `services/api.js`, puis l'API | Cache de `getNotes`, endpoint `addNote`, `NoteService` côté back |
 
-Détail (organisation des fichiers, flux de données, parcours d'une requête de bout en bout, justification) : [docs/architecture.md](docs/architecture.md), sections 3.a, 3.c, 4.2 et 5.
+Détail (organisation des fichiers, flux de données, parcours d'une requête de bout en bout, justification) : [docs/architecture.md](docs/architecture.md), sections 3.a, 3.c, 4.2 et 5. La section 6 relie le front et le back : une requête suivie couche par couche des deux côtés, ce que chaque côté prend en charge et les tests qui prouvent chaque endpoint.
 
 ### Architecture back-end (MVC + services)
 
@@ -261,11 +265,12 @@ Transformez-l-architecture-d-une-application-existante/
 │       ├── app.jsx              # point d'entrée : store, routeur, thème
 │       ├── router.jsx           # une route par page
 │       ├── store/store.js       # store Redux unique
-│       ├── services/            # api.js (RTK Query), apiErrors.js, theme.js
+│       ├── services/            # api.js (RTK Query), apiErrors.js, authSchemas.js (Zod), passwordStrength.js, theme.js
 │       └── ui/
 │           ├── layouts/         # AuthLayout, AppLayout, SettingsLayout
 │           ├── pages/           # Home, Login, Register, ForgotPassword, ResetPassword, Notes, Profile, Password, Appearance
-│           └── components/      # NoteForm, NoteList, NoteItem, TagSelect, TagForm, DeleteAccountForm, TextField…
+│           └── components/      # NoteForm, NoteList, NoteItem, TagSelect, TagForm, DeleteAccountForm, TextField, FormField, PasswordField…
+│               └── ui/          # composants shadcn/ui : card, input, label, button
 ├── routes/
 │   ├── api.php                  # API REST (préfixe /api/v1)
 │   └── web.php                  # sert React (route password.reset + attrape-tout)
@@ -314,7 +319,7 @@ La table technique `password_reset_tokens` (déjà présente à l'origine) garde
 | Un utilisateur ne voit, ne modifie et ne supprime que ses notes | `NoteService` ne cherche que dans `$user->notes()` (la note d'un autre répond 404) |
 | Nom de tag obligatoire, 50 caractères maximum, unique | Validation dans `StoreTagRequest` + index unique `tags_name_unique` en base (migration `add_unique_name_to_tags_table`) |
 | Les tags sont communs à tous les utilisateurs | Table `tags` sans `user_id` |
-| Supprimer un utilisateur ou un tag supprime ses notes | `onDelete('cascade')` |
+| Supprimer un utilisateur supprime ses notes | `onDelete('cascade')` (la même règle existe pour les tags, mais aucune fonctionnalité ne supprime un tag) |
 
 ---
 
@@ -441,7 +446,7 @@ Autres erreurs : `data` vaut `null`, par exemple `{ "status": "error", "message"
 | Champ | Règle |
 |---|---|
 | `email` | obligatoire, e-mail valide ; à l'inscription et au changement de profil : 255 caractères au plus, en minuscules, unique |
-| `password` | obligatoire ; à l'inscription, à la réinitialisation et au changement : 8 caractères au moins, confirmé par `password_confirmation` |
+| `password` | obligatoire ; à l'inscription, à la réinitialisation et au changement : 8 caractères au moins, avec au moins une lettre et un chiffre, confirmé par `password_confirmation` |
 | `name` (utilisateur) | obligatoire, 255 caractères au plus |
 | `current_password` | obligatoire, doit être le mot de passe actuel (aussi pour `password` à la suppression du compte) |
 | `token` | obligatoire : jeton reçu dans le lien de l'e-mail, valable 60 minutes, utilisable une seule fois |
@@ -562,6 +567,7 @@ Le fichier généré (`storage/api-docs/api-docs.json`) n'est pas versionné.
 | Jeton du front web illisible par JavaScript | Cookie `HttpOnly`, `SameSite=Strict` (trait `TokenCookie`) : une faille XSS ne permet pas de le voler, et le cookie n'est jamais envoyé par un autre site (CSRF) |
 | Limitation à 5 tentatives de connexion | Middleware `throttle:5,1` sur `POST /api/v1/login` |
 | Mots de passe hachés (bcrypt) | Cast `hashed` du modèle `User` |
+| Mots de passe assez robustes | `Password::defaults()` (8 caractères, une lettre et un chiffre) réglé dans `AppServiceProvider` ; le front vérifie la même règle avant l'envoi (Zod) et affiche la robustesse estimée (zxcvbn-ts) |
 | Pages protégées côté front | `AppLayout` renvoie vers `/login` si `GET /api/v1/user` échoue ; la vraie protection reste `auth:api` |
 | Pas de HTML injecté dans les pages | React échappe tout texte affiché |
 | Routes de l'API protégées | `auth:api` dans `routes/api.php` |
@@ -594,14 +600,41 @@ npm test
 
 | Suite | Nombre | Ce qu'elle vérifie |
 |---|---|---|
-| API (Pest, `tests/Feature/Api`) | 64 | Succès et erreurs (401, 404, 422, 429) de chaque endpoint, format commun, isolation entre utilisateurs, expiration et liste noire du jeton, cookie `HttpOnly`, substitution du service par un faux |
+| API (Pest, `tests/Feature/Api`) | 66 | Succès et erreurs (401, 404, 422, 429) de chaque endpoint, règle du mot de passe, format commun, isolation entre utilisateurs, expiration et liste noire du jeton, cookie `HttpOnly`, substitution du service par un faux |
 | Routes web (Pest, `tests/Feature/FrontRoutesTest.php`) | 8 | Toute URL du front sert React, le lien de l'e-mail ouvre la page React, l'API n'est pas capturée et répond 401 même sans en-tête `Accept: application/json` |
 | Exemples (Pest) | 2 | Tests fournis avec Laravel |
-| Front (Vitest + Testing Library) | 29 | Chaque page appelle le bon endpoint avec le bon corps, affiche les erreurs 422, se met à jour après une modification ; connexion, déconnexion et 401 |
+| Front (Vitest + Testing Library) | 31 | Chaque page appelle le bon endpoint avec le bon corps, affiche les erreurs 422, se met à jour après une modification ; connexion, déconnexion et 401 ; formulaires d'accès vérifiés avant l'envoi, robustesse du mot de passe |
 
-Résultat : 74 tests Pest (264 assertions) et 29 tests Vitest réussis.
+Résultat : 76 tests Pest (274 assertions) et 31 tests Vitest réussis.
 
-**Couverture de code :** pas mesurée. Il faut une extension de couverture (Xdebug ou PCOV), qui n'est pas installée par défaut avec PHP via Homebrew.
+Pour chaque endpoint, les tests Pest, Vitest et la requête Bruno qui le vérifient sont listés dans [docs/architecture.md § 6.3](docs/architecture.md#63-chaque-endpoint-est-testé).
+
+### Couverture de code
+
+Mesurée le 06/12/2026 :
+
+| Partie | Lignes couvertes | Ce qui n'est pas couvert |
+|---|---|---|
+| Back (Pest) | **99,5 %** (190 sur 191) | `Tag::notes()`, relation du modèle d'origine qu'aucune fonctionnalité n'utilise |
+| Front (Vitest) | **98 %** (branches 89 %, fonctions 94 %) | `app.jsx`, le point d'entrée (les tests montent directement les routes avec un store neuf) ; la remise à zéro du formulaire après un changement de mot de passe réussi (`PasswordPage.jsx`, cas testé côté back) ; quelques branches d'affichage |
+
+Le dossier `app/OpenApi` est exclu de la mesure (`phpunit.xml`) : ses classes ne contiennent que des attributs de documentation Swagger, jamais exécutés. Avec elles, le résultat tombait à 32 % sans refléter le code.
+
+**Mesurer la couverture du back** : il faut une extension de couverture, qui n'est pas installée par défaut avec PHP via Homebrew (PCOV : `pecl install pcov`, puis `extension="pcov.so"` dans le `php.ini`).
+
+```bash
+php artisan test --coverage
+```
+
+**Mesurer la couverture du front** : installer l'outil sans l'ajouter au projet, puis lancer Vitest avec la couverture.
+
+```bash
+npm install --no-save @vitest/coverage-v8@3.2.7
+```
+
+```bash
+npx vitest run --coverage.enabled --coverage.provider=v8 "--coverage.include=resources/js/**" "--coverage.exclude=resources/js/**/*.test.*" "--coverage.exclude=resources/js/testUtils.jsx" "--coverage.exclude=resources/js/setupTests.js"
+```
 
 ---
 
@@ -649,8 +682,9 @@ Résultat : 74 tests Pest (264 assertions) et 29 tests Vitest réussis.
 | Redux Toolkit + RTK Query pour le state management | Solution standard recommandée par l'énoncé : un store unique, et les appels à l'API avec leur cache sans code à écrire. Zustand écarté (pas de gestion des appels ni du cache), MobX écarté (état modifiable directement, plus difficile à suivre) |
 | Pas d'`authSlice` | L'utilisateur vient du cache de `GET /api/v1/user` : il n'est pas gardé deux fois |
 | Composants d'affichage sans appel à l'API | Ils ne reçoivent que des *props* : simples à tester et à réutiliser |
+| shadcn/ui, React Hook Form, Zod et zxcvbn-ts sur les pages d'accès | Bibliothèques React reconnues plutôt que du code maison : validation pendant la saisie avec les règles du back, robustesse du mot de passe, composants accessibles. La validation du back reste la vraie protection |
 
-**Limites actuelles :**
+**Choix assumés et évolutions possibles :**
 - les jetons JWT ne se rafraîchissent pas : après 60 minutes, il faut se reconnecter ; « Se souvenir de moi », présent sur l'ancienne page de connexion, n'a donc pas été repris ;
-- tags partagés entre tous les utilisateurs ;
-- pas de pagination : toutes les notes sont chargées d'un coup.
+- les tags sont communs à tous les utilisateurs : c'est une règle de l'application d'origine, que la refonte conserve ;
+- pas de pagination : chaque utilisateur ne charge que ses propres notes ; si le volume augmente, `paginate()` dans `NoteService` et un paramètre `page` côté front.

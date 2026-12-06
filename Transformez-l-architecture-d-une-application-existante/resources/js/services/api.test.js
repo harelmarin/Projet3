@@ -21,17 +21,19 @@ test('every request asks for JSON', async () => {
     expect(fetch.mock.calls[0][0].headers.get('Accept')).toBe('application/json');
 });
 
-test('logging in refreshes the connected user', async () => {
+test('logging in refreshes the connected user without keeping the token', async () => {
     mockApi({
         'GET /user': [failure(401, 'Unauthenticated.'), success(user)],
-        'POST /login': [success({ token: 'jwt', user })],
+        'POST /login': [success({ token: 'secret-jwt', user })],
     });
     const store = makeStore();
     store.dispatch(api.endpoints.getUser.initiate());
     await vi.waitFor(() => expect(api.endpoints.getUser.select()(store.getState()).isError).toBe(true));
 
-    await store.dispatch(api.endpoints.login.initiate({ email: user.email, password: 'password' }));
+    const result = await store.dispatch(api.endpoints.login.initiate({ email: user.email, password: 'password' }));
 
+    expect(result.data).toEqual(user);
+    expect(JSON.stringify(store.getState())).not.toContain('secret-jwt');
     await vi.waitFor(() => expect(api.endpoints.getUser.select()(store.getState()).data).toEqual(user));
 });
 

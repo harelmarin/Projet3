@@ -48,6 +48,34 @@ test('creating an account logs the user in', async () => {
     });
 });
 
+test('the register form checks the fields before calling the API', async () => {
+    const fetch = mockApi({ 'GET /user': [unauthenticated] });
+    renderApp('/register');
+
+    await userEvent.type(await screen.findByLabelText('Email address'), 'alice');
+    await userEvent.type(screen.getByLabelText('Password'), 'password');
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'other');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('The name field is required.')).toBeInTheDocument();
+    expect(screen.getByText('The email field must be a valid email address.')).toBeInTheDocument();
+    expect(screen.getByText('The password field must contain at least one number.')).toBeInTheDocument();
+    expect(screen.getByText('The password field confirmation does not match.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([request]) => request.url.endsWith('/register'))).toBe(false);
+});
+
+test('the strength of the new password is shown while typing', async () => {
+    mockApi({ 'GET /user': [unauthenticated] });
+    renderApp('/register');
+
+    await userEvent.type(await screen.findByLabelText('Password'), 'password123');
+    expect(await screen.findByText(/Strength: Very weak/)).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText('Password'));
+    await userEvent.type(screen.getByLabelText('Password'), 'Tulip-Harbor-Quietly-81');
+    expect(await screen.findByText(/Strength: Very strong/)).toBeInTheDocument();
+});
+
 test('a taken email is shown under the field', async () => {
     mockApi({
         'GET /user': [unauthenticated],
@@ -82,8 +110,8 @@ test('the reset page reads the token and the email from the link', async () => {
     renderApp('/reset-password/abc123?email=alice@example.com');
 
     expect(await screen.findByLabelText('Email')).toHaveValue('alice@example.com');
-    await userEvent.type(screen.getByLabelText('Password'), 'new-password');
-    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password');
+    await userEvent.type(screen.getByLabelText('Password'), 'new-password123');
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password123');
     await userEvent.click(screen.getByRole('button', { name: 'Reset password' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Your password has been reset.');
@@ -91,8 +119,8 @@ test('the reset page reads the token and the email from the link', async () => {
     expect(await lastBody(fetch, 'POST', '/reset-password')).toEqual({
         token: 'abc123',
         email: 'alice@example.com',
-        password: 'new-password',
-        password_confirmation: 'new-password',
+        password: 'new-password123',
+        password_confirmation: 'new-password123',
     });
 });
 
@@ -103,8 +131,8 @@ test('an invalid reset token is reported', async () => {
     });
     renderApp('/reset-password/wrong?email=alice@example.com');
 
-    await userEvent.type(await screen.findByLabelText('Password'), 'new-password');
-    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password');
+    await userEvent.type(await screen.findByLabelText('Password'), 'new-password123');
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password123');
     await userEvent.click(screen.getByRole('button', { name: 'Reset password' }));
 
     expect(await screen.findByText('This password reset token is invalid.')).toBeInTheDocument();

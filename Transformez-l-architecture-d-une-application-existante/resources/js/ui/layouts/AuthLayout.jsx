@@ -1,5 +1,6 @@
-import { Navigate, Outlet } from 'react-router';
+import { Link, Navigate, Outlet } from 'react-router';
 import { useGetUserQuery } from '../../services/api';
+import { Card, CardContent } from '../components/ui/card';
 
 export default function AuthLayout() {
     const { data: user, error, isLoading } = useGetUserQuery();
@@ -13,10 +14,17 @@ export default function AuthLayout() {
     }
 
     return (
-        <main className="flex min-h-screen items-center justify-center p-6">
+        <main className="flex min-h-screen items-center justify-center bg-muted p-6">
             <div className="w-full max-w-sm space-y-6">
-                <p className="text-center text-lg font-semibold">Renote</p>
-                <Outlet />
+                <Link to="/" className="flex items-center justify-center gap-2 text-lg font-semibold">
+                    <span className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">R</span>
+                    Renote
+                </Link>
+                <Card>
+                    <CardContent>
+                        <Outlet />
+                    </CardContent>
+                </Card>
             </div>
         </main>
     );

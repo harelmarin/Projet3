@@ -1,34 +1,43 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 import { Link } from 'react-router';
 import { useRegisterMutation } from '../../services/api';
-import { fieldErrors, generalError } from '../../services/apiErrors';
+import { generalError, showFieldErrors } from '../../services/apiErrors';
+import { registerSchema } from '../../services/authSchemas';
+import { usePasswordStrength } from '../../services/passwordStrength';
 import ErrorMessage from '../components/ErrorMessage';
+import FormField from '../components/FormField';
 import PageHeader from '../components/PageHeader';
-import SubmitButton from '../components/SubmitButton';
-import TextField from '../components/TextField';
+import PasswordField from '../components/PasswordField';
+import PasswordStrength from '../components/PasswordStrength';
+import { Button } from '../components/ui/button';
 
 export default function RegisterPage() {
-    const [register, { error, isLoading }] = useRegisterMutation();
-    const errors = fieldErrors(error);
+    const [registerAccount, { error }] = useRegisterMutation();
+    const { register, handleSubmit, setError, watch, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(registerSchema) });
+    const strength = usePasswordStrength(watch('password'));
 
-    const handleSubmit = (event) => {
-        event.preventDefault();
-        register(Object.fromEntries(new FormData(event.currentTarget)));
+    const onSubmit = async (values) => {
+        const result = await registerAccount(values);
+        showFieldErrors(result.error, setError);
     };
 
     return (
         <section className="space-y-6">
             <PageHeader title="Create an account" description="Enter your details below to create your account" />
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-                <TextField label="Name" name="name" autoComplete="name" required error={errors.name?.[0]} />
-                <TextField label="Email address" name="email" type="email" autoComplete="email" required error={errors.email?.[0]} />
-                <TextField label="Password" name="password" type="password" autoComplete="new-password" required error={errors.password?.[0]} />
-                <TextField label="Confirm password" name="password_confirmation" type="password" autoComplete="new-password" required />
+            <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+                <FormField label="Name" autoComplete="name" error={errors.name?.message} {...register('name')} />
+                <FormField label="Email address" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
+                <PasswordField label="Password" autoComplete="new-password" error={errors.password?.message} {...register('password')}>
+                    <PasswordStrength strength={strength} />
+                </PasswordField>
+                <PasswordField label="Confirm password" autoComplete="new-password" error={errors.password_confirmation?.message} {...register('password_confirmation')} />
                 <ErrorMessage message={generalError(error)} />
-                <SubmitButton disabled={isLoading}>Create account</SubmitButton>
+                <Button type="submit" className="w-full" disabled={isSubmitting}>Create account</Button>
             </form>
 
-            <p className="text-center text-sm text-zinc-500">
+            <p className="text-center text-sm text-muted-foreground">
                 Already have an account? <Link to="/login" className="underline">Log in</Link>
             </p>
         </section>

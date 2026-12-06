@@ -20,8 +20,8 @@ L'application d'origine était un **monolithe Laravel server-driven** : le serve
 
 - l'analyse de l'existant (section 2) et le plan de la cible (sections 3 et 4) ;
 - un back-end en couches : routes → contrôleurs → services (derrière des interfaces) → modèles, avec une validation et un formatage JSON séparés ;
-- une API REST de 15 endpoints protégée par jeton JWT, qui couvre toutes les fonctionnalités de l'application (notes, tags, connexion, mais aussi inscription, mot de passe oublié, profil et suppression du compte), avec un format de réponse unique `{ status, message, data }`, documentée par une page Swagger et couverte par 64 tests automatisés ;
-- un front **React** qui couvre toutes les pages d'origine (et ajoute la modification d'une note), organisé en `ui/`, `store/` et `services/`, avec un store Redux unique où RTK Query gère les appels à l'API et le cache (sections 3.a et 3.c) ; 29 tests automatisés ;
+- une API REST de 15 endpoints protégée par jeton JWT, qui couvre toutes les fonctionnalités de l'application (notes, tags, connexion, mais aussi inscription, mot de passe oublié, profil et suppression du compte), avec un format de réponse unique `{ status, message, data }`, documentée par une page Swagger et couverte par 66 tests automatisés ;
+- un front **React** qui couvre toutes les pages d'origine (et ajoute la modification d'une note), organisé en `ui/`, `store/` et `services/`, avec un store Redux unique où RTK Query gère les appels à l'API et le cache (sections 3.a et 3.c) ; 31 tests automatisés ;
 - une authentification web par cookie `HttpOnly` (le jeton JWT n'est jamais lisible par JavaScript), le mobile gardant l'en-tête Bearer ;
 - la suppression de l'interface Livewire, de ses vues et de ses paquets.
 
@@ -94,7 +94,7 @@ flowchart LR
 | US7 | utilisateur connecté | consulter la liste des tags | choisir un tag pour ma note | La liste complète des tags est renvoyée | `GET /api/v1/tags` | Existant, exposé en API |
 | US8 | utilisateur connecté | créer un tag | classer mes notes selon mes propres catégories | `name` requis, 50 caractères maximum, unique, sinon 422. Réponse 201 | `POST /api/v1/tags` | Existant, exposé en API |
 | US9 | utilisateur connecté | consulter mon profil (nom, e-mail) | savoir avec quel compte je suis connecté et vérifier que mon jeton est valide | Réponse 200 avec `id`, `name`, `email`, jamais le mot de passe. Sans jeton valide : 401 | `GET /api/v1/user` | **Nouveau** (n'existe pas en Livewire) |
-| US10 | visiteur | créer un compte | commencer à prendre des notes | `name` requis, `email` unique, mot de passe de 8 caractères minimum et confirmé, sinon 422. Réponse 201 avec un jeton : je suis connecté directement | `POST /api/v1/register` | Existant (page Volt), exposé en API |
+| US10 | visiteur | créer un compte | commencer à prendre des notes | `name` requis, `email` unique, mot de passe de 8 caractères minimum, avec au moins une lettre et un chiffre, et confirmé, sinon 422. Réponse 201 avec un jeton : je suis connecté directement | `POST /api/v1/register` | Existant (page Volt), exposé en API |
 | US11 | visiteur | recevoir un lien de réinitialisation, puis choisir un nouveau mot de passe | retrouver l'accès à mon compte si j'ai oublié mon mot de passe | Demande : réponse 200 identique que le compte existe ou non. Réinitialisation : jeton valide → 200, jeton faux, expiré (60 min) ou déjà utilisé → 422 | `POST /api/v1/forgot-password`, `POST /api/v1/reset-password` | Existant (pages Volt), exposé en API |
 | US12 | utilisateur connecté | modifier mon nom et mon e-mail | garder mon compte à jour | `email` unique (sauf le mien), sinon 422. Si l'e-mail change, il redevient non vérifié | `PUT /api/v1/user` | Existant (page Volt), exposé en API |
 | US13 | utilisateur connecté | changer mon mot de passe | sécuriser mon compte | Mot de passe actuel exigé (faux : 422), nouveau mot de passe confirmé | `PUT /api/v1/user/password` | Existant (page Volt), exposé en API |
@@ -302,16 +302,16 @@ L'interface d'origine est entièrement produite par le serveur PHP, avec trois o
 | 1 | **Logique métier mêlée à l'affichage** : un même composant valide, interroge la base, enregistre, gère les messages et choisit la vue | `Notes.php`, `TagForm.php`, composants Volt | S de SOLID (responsabilité unique) | ✅ Résolu : la logique est dans `NoteService` et `TagService` ; React ne fait qu'afficher |
 | 2 | **Aucune API** : les données ne sortent qu'en HTML, impossible de les servir à une app mobile ou à un service externe | Toute l'application | Objectif de la refonte | ✅ Résolu : API REST sous `/api/v1`, seule porte d'entrée du front React |
 | 3 | **Couplage fort** : appels statiques directs `Note::`, `Tag::`, `Auth::`, sans abstraction ni injection | `Notes.php`, `TagForm.php` | D de SOLID (inversion des dépendances), T de STUPID | ✅ Résolu : les contrôleurs reçoivent des interfaces de services, plus aucun appel statique dans le code métier |
-| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID | ✅ Résolu : 64 tests de l'API (Pest) et 29 tests du front React (Vitest) |
+| 4 | **Code difficile à tester** : aucun test sur les notes et les tags, la logique n'est accessible qu'à travers un composant d'interface | `tests/` | U de STUPID | ✅ Résolu : 66 tests de l'API (Pest) et 31 tests du front React (Vitest) |
 | 5 | **Duplication** : `Tag::all()` dans `mount()` et `\App\Models\Tag::all()` dans `refreshTags()`. Les routes `/notes` et `/tags` doublonnent `/dashboard` | `Notes.php`, `routes/web.php` | D de STUPID | ✅ Résolu : `Tag::all()` n'est plus dupliqué, les routes `/notes` et `/tags` ont disparu avec Livewire |
 | 6 | **Pas de vrais contrôleurs MVC** : les composants Livewire jouent à la fois le rôle de contrôleur et de vue | `app/Livewire` | MVC | ✅ Résolu : vrais contrôleurs API ; l'affichage est fait par React |
 | 7 | **Code mort ou cassé** : import de `NoteController` (inexistant), seeder qui plante, liens de la sidebar vers le dépôt du starter kit | `routes/web.php`, `DatabaseSeeder.php`, `sidebar.blade.php` | Maintenabilité | ✅ Résolu : import retiré, seeder corrigé, gabarits du starter kit supprimés |
 | 8 | **Validation dispersée** : règles déclarées dans chaque composant (`$rules`, attributs `#[Validate]`), non réutilisables par une API | Composants Livewire et Volt | Duplication future | ✅ Résolu : chaque cas d'usage a son Form Request (`NoteRequest`, `RegisterRequest`…), seule source des règles ; React affiche les erreurs 422 renvoyées |
 | 9 | **Suppression silencieuse** : supprimer une note qui n'appartient pas à l'utilisateur ne fait rien et ne renvoie aucune erreur | `Notes::delete()` | Codes d'erreur explicites | ✅ Résolu : le service lève une exception, l'API répond 404 |
-| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données | 🟡 Partiel : index unique ajouté en base (doublons impossibles) ; les tags restent partagés entre utilisateurs (hors périmètre) |
-| 11 | **Ordre des migrations** : `notes` (clé étrangère vers `tags`) est créée avant `tags`. Ça passe sur SQLite, mais ça échouerait sur MySQL | `database/migrations` | Portabilité | ⬜ Non traité (hors périmètre) |
-| 12 | **Suppression en cascade** : supprimer un tag supprimerait toutes les notes liées | Migration `notes` (`onDelete('cascade')`) | Règle métier à confirmer | ⬜ Non traité (règle métier à confirmer) |
-| 13 | **Pas de pagination** : toutes les notes sont chargées d'un coup | `Notes::loadNotes()` | Performance future | ⬜ Non traité (hors périmètre) |
+| 10 | **Tags globaux** : les tags ne sont rattachés à aucun utilisateur et leur nom est unique pour toute l'application. L'unicité n'est vérifiée que par la validation, pas par un index en base | `TagForm.php`, migration `tags` | Intégrité des données | ✅ Résolu : index unique ajouté en base, les doublons sont impossibles. Les tags restent communs à tous les utilisateurs : c'est une règle de l'application d'origine, que la refonte conserve (même fonctionnalités, nouvelle architecture) |
+| 11 | **Ordre des migrations** : `notes` (clé étrangère vers `tags`) est créée avant `tags`. Ça passe sur SQLite, mais ça échouerait sur MySQL | `database/migrations` | Portabilité | ✅ Résolu : la migration des tags est datée avant celle des notes (`2025_07_16_195500_create_tags_table.php`). La clé étrangère vise une table qui existe déjà, quel que soit le moteur de base |
+| 12 | **Suppression en cascade** : supprimer un tag supprimerait toutes les notes liées | Migration `notes` (`onDelete('cascade')`) | Intégrité des données | ✅ Sans effet : aucune fonctionnalité ne supprime un tag, ni dans l'application d'origine ni dans l'API, donc la cascade ne peut pas se déclencher. Si une suppression de tag est ajoutée, elle devra être refusée tant que des notes l'utilisent (`restrictOnDelete()`) |
+| 13 | **Pas de pagination** : toutes les notes sont chargées d'un coup | `Notes::loadNotes()` | Performance | ✅ Choix assumé : chaque utilisateur ne charge que ses propres notes, en petit nombre pour une application de prise de notes. Si le volume augmente : `paginate()` dans `NoteService` et un paramètre `page` dans l'endpoint `getNotes` de RTK Query |
 | 14 | **Même clé flash `message`** lue par les deux composants : risque d'afficher le message d'un composant dans l'autre | `Notes.php`, `TagForm.php` | Couplage implicite | ✅ Résolu : plus de session ni d'événement global ; chaque message est l'état de sa propre requête dans React |
 | 15 | **Erreurs de validation invisibles** dans le formulaire de note : le serveur refuse, l'utilisateur ne voit rien | `notes.blade.php` | Retour utilisateur | ✅ Résolu : les erreurs 422 s'affichent sous les champs |
 
@@ -432,7 +432,7 @@ Le même ajout avec le front React (section 3.c) : le navigateur envoie seulemen
 | F7 | **Interface liée à des outils propres à Livewire** (Flux UI, Volt, objet `$flux` d'Alpine) : rien n'est réutilisable hors de Laravel | Balises `<flux:*>`, `x-model="$flux.appearance"` | Couplage à un framework | ✅ Flux UI et Volt supprimés : JSX + Tailwind |
 | F8 | **Duplication et code mort dans les gabarits** : menu utilisateur écrit deux fois (bureau et mobile), 4 fichiers jamais utilisés, liens « Repository » et « Documentation » vers le starter kit | `layouts/app/sidebar.blade.php`, `header.blade.php`, `layouts/auth/card` et `split`, `placeholder-pattern` | Duplication (D de STUPID), maintenabilité (problème n°7) | ✅ Gabarits supprimés |
 | F9 | **Navigation décidée par le serveur**, avec des doublons : `/notes` et `/tags` affichent la même page que `/dashboard` | `routes/web.php` | Problème n°5 | ✅ Routeur côté client, une URL par page |
-| F10 | **Aucun test des composants Notes et TagForm** : seules les pages du starter kit ont des tests | `tests/Feature` | U de STUPID | ✅ 29 tests Vitest (pages, gabarits, store) |
+| F10 | **Aucun test des composants Notes et TagForm** : seules les pages du starter kit ont des tests | `tests/Feature` | U de STUPID | ✅ 31 tests Vitest (pages, gabarits, store) |
 
 #### Avantages et situations où cette architecture front est un bon choix
 
@@ -691,7 +691,7 @@ Même démarche que pour l'architecture de base : après les composants, la tech
 
 | Composant (schéma ci-dessus) | Technologie | Pourquoi ce choix |
 |---|---|---|
-| Clients | Front React 19 avec Redux Toolkit + RTK Query (state management) et React Router, testé avec Vitest ; app mobile ; Bruno et Swagger UI pour tester | Exigés ou recommandés par les spécifications |
+| Clients | Front React 19 avec Redux Toolkit + RTK Query (state management) et React Router, testé avec Vitest ; pages d'accès avec shadcn/ui, React Hook Form, Zod et zxcvbn-ts ; app mobile ; Bruno et Swagger UI pour tester | Exigés ou recommandés par les spécifications ; bibliothèques de formulaires demandées par le mentor |
 | Routes | Routeur de Laravel 12 (PHP 8.4), `routes/api.php`, préfixe `/api/v1` | Framework existant conservé ; version dans l'URL pour le mobile |
 | Middlewares | **JWT** avec `php-open-source-saver/jwt-auth` (guard `api`, middleware `auth:api`) et limiteur de Laravel (`throttle:5,1`) | Un seul mécanisme (le JWT) pour tous les clients ; le jeton voyage dans un cookie `HttpOnly` pour le front web et dans l'en-tête Bearer pour les autres ; bloquer les essais de mot de passe en série |
 | Form Requests | Validation de Laravel (`FormRequest`) | Validation séparée du contrôleur |
@@ -722,6 +722,10 @@ Versions installées, figées par `composer.lock` et `package-lock.json` :
 | React Router | 7.18 | Routeur côté client |
 | Vite, `laravel-vite-plugin`, `@vitejs/plugin-react` | 6.2, 1.2, 4.7 | Build du front |
 | Tailwind CSS | 4.0 | Styles |
+| shadcn/ui (composants copiés dans `ui/components/ui/`), avec Radix UI (`react-label` 2.1, `react-slot` 1.5), `class-variance-authority` 0.7, `clsx` 2.1, `tailwind-merge` 3.7, `lucide-react` 1.84 | — | Composants d'interface des pages d'accès (carte, champ, libellé, bouton) et icônes |
+| React Hook Form, `@hookform/resolvers` | 7.92, 7.0 | État et validation des formulaires d'accès |
+| Zod | 4.6 | Règles de validation des formulaires d'accès, avec les messages de Laravel |
+| zxcvbn-ts (`core`, `language-common`, `language-en`) | 4.3, 4.2, 4.1 | Estimation de la robustesse d'un mot de passe |
 | Vitest, Testing Library, happy-dom | 3.2, 16.3, 21.0 | Tests du front |
 
 #### Authentification par jeton JWT
@@ -740,9 +744,10 @@ Tous les clients s'authentifient de la même façon : **stateless**, sans sessio
 
 | Protection | Comment |
 |---|---|
-| Vol du jeton par une faille XSS | `HttpOnly` : JavaScript ne peut pas lire le cookie, ni le store ni aucun script n'a accès au jeton |
+| Vol du jeton par une faille XSS | `HttpOnly` : JavaScript ne peut pas lire le cookie. La réponse de connexion contient aussi le jeton, pour le mobile, mais le front ne le garde pas : `login` et `register` ne rangent que l'utilisateur dans le store (`transformResponse`) |
 | Interception | `Secure` : le cookie ne circule qu'en HTTPS |
 | Faille CSRF (requête envoyée depuis un autre site avec le cookie) | `SameSite=Strict` : le cookie n'est jamais joint à une requête venue d'un autre site ; le front est servi depuis la même adresse que l'API |
+| Mot de passe trop facile à deviner | Le back exige 8 caractères, une lettre et un chiffre (`Password::defaults()` réglé dans `AppServiceProvider`), pour l'inscription, la réinitialisation et le changement de mot de passe. Le front applique la même règle avant l'envoi (Zod) et affiche la robustesse estimée par zxcvbn-ts, à titre de conseil |
 | Jeton volé malgré tout | Durée de 60 minutes, liste noire au logout, mot de passe redemandé pour les actions sensibles |
 
 Le mobile garde l'en-tête Bearer : c'est le même jeton et le même guard, seul le transport change. Le cookie est posé et effacé par le trait `TokenCookie` (utilisé par `login`, `register`, `logout` et la suppression du compte) ; le paquet JWT lit déjà un cookie nommé `token`, sans configuration. 5 tests le vérifient (`TokenCookieApiTest`).
@@ -803,6 +808,61 @@ flowchart LR
 | Aucune logique métier dans React | Les règles restent dans les services, derrière l'API : elles servent le web et le mobile, et le navigateur ne peut pas les contourner |
 | Le back-end change peu | L'API couvre déjà toutes les fonctionnalités (section 1.1) ; seule la pose du jeton dans un cookie est ajoutée pour le front web |
 
+#### Cinématique des écrans
+
+```mermaid
+flowchart LR
+    HOME["Accueil<br>/"]
+    MAIL(["Lien reçu<br>par e-mail"])
+
+    subgraph PUB["Pages d'accès (AuthLayout)"]
+        LOGIN["Connexion<br>/login"]
+        REG["Inscription<br>/register"]
+        FORGOT["Mot de passe oublié<br>/forgot-password"]
+        RESET["Réinitialisation<br>/reset-password/:token"]
+    end
+
+    subgraph PRIV["Pages protégées (AppLayout)"]
+        NOTES["Mes notes<br>/dashboard"]
+        SET["Réglages<br>profil, mot de passe, apparence<br>/settings/..."]
+    end
+
+    HOME --> LOGIN
+    HOME --> REG
+    HOME -- "si connecté" --> NOTES
+    LOGIN <--> REG
+    LOGIN <--> FORGOT
+    MAIL --> RESET
+    RESET == "réinitialisé" ==> LOGIN
+    LOGIN == "connexion réussie" ==> NOTES
+    REG == "compte créé" ==> NOTES
+    NOTES <--> SET
+    PRIV == "déconnexion, suppression<br>du compte ou 401" ==> LOGIN
+```
+
+**Lecture :** une flèche fine est un clic de l'utilisateur ; une flèche épaisse est une redirection automatique, décidée par l'état du store et non par la page elle-même. Deux gabarits gardent les écrans : `AuthLayout` renvoie un utilisateur déjà connecté vers « Mes notes », `AppLayout` renvoie un visiteur vers « Connexion ». Les deux s'appuient sur la même donnée : le résultat de `GET /api/v1/user` dans le cache. Une adresse inconnue mène à « Mes notes », donc à « Connexion » pour un visiteur.
+
+**Ce que chaque action déclenche, côté back et côté front :**
+
+| Écran | Action | Back : endpoint et effet | Front : store et navigation |
+|---|---|---|---|
+| Toutes | Ouvrir une page | `GET /user` : 200 si le cookie est valide, sinon 401 | Cache `getUser` ; les gabarits redirigent selon le résultat |
+| Connexion | Se connecter | `POST /login` : jeton créé, cookie `HttpOnly` posé | Zod vérifie d'abord les champs (aucun appel si l'e-mail est invalide). `login` invalide `User`, `getUser` est relancé et `AuthLayout` redirige vers « Mes notes ». Erreur 422 sous le champ, 429 en message général |
+| Inscription | Créer un compte | `POST /register` (201) : compte créé, cookie posé | Pendant la saisie : robustesse du mot de passe (zxcvbn-ts). À l'envoi : Zod vérifie les champs avec les règles du back, puis comme la connexion, l'utilisateur arrive directement sur « Mes notes » |
+| Mot de passe oublié | Demander un lien | `POST /forgot-password` : e-mail envoyé si le compte existe | Le même message s'affiche dans tous les cas ; rien n'est mis en cache |
+| Réinitialisation | Choisir un nouveau mot de passe | `POST /reset-password` : mot de passe changé, lien utilisable une seule fois | Robustesse affichée pendant la saisie, champs vérifiés par Zod ; puis redirection vers « Connexion » avec le message « Your password has been reset. » |
+| Mes notes | Afficher | `GET /notes`, `GET /tags` | Caches `getNotes` et `getTags` |
+| Mes notes | Ajouter, modifier ou supprimer une note | `POST /notes`, `PUT /notes/{id}`, `DELETE /notes/{id}` | L'étiquette `Note` est invalidée, `getNotes` est relancé et la liste se met à jour. Erreur 422 sous les champs. Le mode édition (`editingId`) reste un état local de la page |
+| Mes notes | Créer un tag | `POST /tags` | L'étiquette `Tag` est invalidée : le nouveau tag apparaît aussitôt dans la liste déroulante du formulaire de note |
+| Profil | Modifier le nom ou l'e-mail | `PUT /user` | L'étiquette `User` est invalidée : le nom se met à jour dans le menu |
+| Profil | Supprimer le compte | `DELETE /user` (mot de passe demandé) : compte et notes supprimés, cookie effacé | En cas de succès, tout le cache est vidé (`resetApiState`) et `AppLayout` redirige vers « Connexion ». Avec un mauvais mot de passe, l'erreur s'affiche et l'utilisateur reste connecté |
+| Mot de passe | Changer de mot de passe | `PUT /user/password` | Aucun cache touché ; message « Saved. » et formulaire vidé |
+| Apparence | Choisir le thème | Aucun appel | `localStorage` et classe `dark` de la page (`theme.js`), hors du store |
+| Menu | Se déconnecter | `POST /logout` : jeton mis en liste noire, cookie effacé | Cache vidé, redirection vers « Connexion » |
+| Toutes les pages protégées | Jeton expiré ou révoqué | L'API répond 401 | `baseQuery` vide le cache, redirection vers « Connexion » |
+
+Seuls trois comportements ne concernent que le front : la navigation entre les écrans, le choix du thème et l'état local d'un écran (note en cours de modification, confirmation avant suppression du compte). Tout le reste passe par l'API, où se trouvent les règles métier.
+
 #### Organisation du code front
 
 Le code React est rangé en trois dossiers, qui reprennent les trois catégories de la section 2.10 : l'affichage (`ui/`), l'état (`store/`) et les échanges avec l'API (`services/`).
@@ -816,13 +876,17 @@ resources/js/
 ├── services/
 │   ├── api.js               # RTK Query (createApi) : adresse de l'API, 15 endpoints, cache, 401
 │   ├── apiErrors.js         # lecture des erreurs { status, message, data } de l'API
+│   ├── authSchemas.js       # règles Zod des formulaires d'accès (mêmes règles et messages que Laravel)
+│   ├── passwordStrength.js  # hook de robustesse du mot de passe (zxcvbn-ts, chargé à la demande)
 │   └── theme.js             # thème clair / sombre : localStorage et classe `dark` de la page
 └── ui/
     ├── layouts/             # AuthLayout (visiteurs), AppLayout (connectés), SettingsLayout
     ├── pages/               # HomePage, LoginPage, RegisterPage, ForgotPasswordPage,
     │                        # ResetPasswordPage, NotesPage, ProfilePage, PasswordPage, AppearancePage
     └── components/          # NoteForm, NoteList, NoteItem, TagSelect, TagForm, DeleteAccountForm,
-                             # TextField, ErrorMessage, StatusMessage, SubmitButton, PageHeader
+        │                    # TextField, ErrorMessage, StatusMessage, SubmitButton, PageHeader,
+        │                    # FormField, PasswordField, PasswordStrength (pages d'accès)
+        └── ui/              # composants shadcn/ui copiés dans le projet : card, input, label, button
 ```
 
 Les tests (`*.test.js(x)`) sont placés à côté du fichier qu'ils testent ; `testUtils.jsx` fournit un faux serveur d'API et le rendu avec un store neuf.
@@ -1028,8 +1092,8 @@ Une seule classe, `ApiExceptionRenderer`, transforme les erreurs des URL `api/*`
 | Outil | Rôle |
 |---|---|
 | Page Swagger (`/api/documentation`) | Décrit les 15 endpoints et permet de les appeler (« Try it out »). La description est écrite dans `app/OpenApi/`, à part des contrôleurs |
-| Tests automatisés de l'API (`tests/Feature/Api`) | 64 tests : succès et erreurs 401, 404, 422, 429 de chaque endpoint, expiration du jeton après 60 minutes, contrainte d'unicité des tags en base, format commun, absence de données sensibles, isolation entre utilisateurs, envoi du lien de réinitialisation (e-mail simulé avec `Notification::fake()`), jeton révoqué après la suppression du compte, remplacement du service par un faux pour vérifier que le contrôleur ne dépend que de l'interface, et pose, lecture et effacement du cookie `HttpOnly` |
-| Tests automatisés du front (Vitest) | 29 tests : chaque page appelle le bon endpoint avec le bon corps, affiche les erreurs 422, se met à jour après une modification ; déconnexion et 401 qui vident le cache |
+| Tests automatisés de l'API (`tests/Feature/Api`) | 66 tests : succès et erreurs 401, 404, 422, 429 de chaque endpoint, règle du mot de passe (une lettre et un chiffre au moins), expiration du jeton après 60 minutes, contrainte d'unicité des tags en base, format commun, absence de données sensibles, isolation entre utilisateurs, envoi du lien de réinitialisation (e-mail simulé avec `Notification::fake()`), jeton révoqué après la suppression du compte, remplacement du service par un faux pour vérifier que le contrôleur ne dépend que de l'interface, et pose, lecture et effacement du cookie `HttpOnly` |
+| Tests automatisés du front (Vitest) | 31 tests : chaque page appelle le bon endpoint avec le bon corps, affiche les erreurs 422, se met à jour après une modification ; déconnexion et 401 qui vident le cache ; formulaires d'accès vérifiés avant l'envoi et robustesse du mot de passe affichée |
 | Test des routes web (`tests/Feature/FrontRoutesTest.php`) | 8 tests : toute URL du front sert React, le lien de l'e-mail ouvre la page React, l'API n'est pas capturée par le front et répond 401 même sans en-tête `Accept: application/json` |
 | Collection Bruno (`docs/bruno/`) | 23 requêtes prêtes à rejouer à la main, dont le parcours complet d'un compte (inscription → profil → mot de passe → suppression). Dernière exécution complète : 16/11/2026 ; après l'ajout du cookie, les 15 endpoints ont été revérifiés avec `curl` en n'utilisant que le cookie (26/11/2026) |
 | README, section « API REST » | Mode d'emploi, règles de validation, exemples `curl` |
@@ -1078,10 +1142,10 @@ flowchart LR
 | Donnée | Où | Pourquoi |
 |---|---|---|
 | Utilisateur connecté | Cache de RTK Query (`getUser`) | Lu par les gabarits avec `useGetUserQuery()`. Pas de slice à part : l'utilisateur serait sinon gardé deux fois |
-| Jeton JWT | Cookie `HttpOnly`, géré par le navigateur | Illisible par JavaScript : ni le store ni les composants n'y ont accès |
+| Jeton JWT | Cookie `HttpOnly`, géré par le navigateur | Illisible par JavaScript. La réponse de `login` et `register` le contient pour le mobile, mais `transformResponse` n'en garde que l'utilisateur : le jeton n'entre jamais dans le store |
 | Notes, tags | Cache de RTK Query (store) | Copie des données du serveur : elles ne sont pas recopiées dans un slice, pour éviter deux versions de la même donnée |
 | Chargement et erreurs d'un appel | RTK Query (`isLoading`, `error`) | Fournis pour chaque requête |
-| Saisie en cours | Le formulaire lui-même (non contrôlé, lu avec `FormData` à l'envoi) | Inutile de la copier dans un état : elle ne sert qu'au moment de l'envoi |
+| Saisie en cours | Le formulaire lui-même : non contrôlé, lu avec `FormData` à l'envoi ; sur les pages d'accès, React Hook Form garde les valeurs et les erreurs, toujours dans la page | Inutile de la copier dans le store : elle ne sert qu'à l'écran qui l'affiche |
 | Note en cours de modification, confirmation de suppression du compte | État local du composant (`useState`) | État purement visuel, propre à un écran |
 | Message de succès (« Note added. », « Saved. ») | État de la requête (`isSuccess`) | Déjà fourni par RTK Query : pas de copie |
 | Thème clair ou sombre | `localStorage`, via `services/theme.js` | Préférence du navigateur, sans appel à l'API |
@@ -1165,6 +1229,7 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | Documentation Swagger | `app/OpenApi/`, paquet L5-Swagger, page `/api/documentation` | Décrire l'API et l'appeler depuis le navigateur | ✅ Fait |
 | Versionnement de l'API | `Route::prefix('v1')` dans `routes/api.php` | Faire évoluer l'API (une future `/v2`) sans casser les applications mobiles déjà installées | ✅ Fait |
 | Index unique sur `tags.name` | Migration `add_unique_name_to_tags_table`, `TagFactory` (noms uniques) | Garantir l'absence de doublons en base, même en cas de requêtes simultanées | ✅ Fait |
+| Ordre des migrations | `2025_07_16_195500_create_tags_table.php` (renommée pour passer avant `create_notes_table`) | La table `tags` existe avant que `notes` y fasse référence : la base se crée aussi sur MySQL ou PostgreSQL | ✅ Fait |
 | Tests Feature de l'API | `tests/Feature/Api/*` | Succès et erreurs de chaque endpoint | ✅ Fait (dont un test avec un faux service) |
 
 #### À modifier
@@ -1176,6 +1241,7 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | `routes/web.php` | Retirer l'import de `NoteController`, qui ne pointe sur aucune classe existante | ✅ Fait |
 | `database/seeders/DatabaseSeeder.php` | Ajouter les `use` de `Tag` et `Note` pour que le seed fonctionne | ✅ Fait |
 | `bootstrap/app.php` | Déclarer `routes/api.php` et le rendu JSON des erreurs | ✅ Fait |
+| `app/Providers/AppServiceProvider.php` | `Password::defaults()` : 8 caractères, au moins une lettre et un chiffre, pour l'inscription, la réinitialisation et le changement de mot de passe (ajouté avec les formulaires d'accès du front) | ✅ Fait |
 
 #### À supprimer
 
@@ -1187,6 +1253,21 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 ### 4.2 Front-end
 
 Écart entre le front de base (section 2.10 : interface produite par le serveur, mêlée au back-end) et le front React (section 3.a : il ne parle au back-end que par l'API). La migration s'est faite **par étapes** : le front React a d'abord été construit et vérifié sur une adresse temporaire (`/app`), page par page, pendant que l'interface Livewire restait en service ; une fois toutes les pages prêtes, React a pris les adresses d'origine et Livewire a été supprimé. Le back-end n'a presque pas changé : l'API couvrait déjà toutes les fonctionnalités.
+
+#### Plan d'implémentation
+
+Le front a été construit en cinq étapes, chacune vérifiée par ses tests avant de passer à la suivante. Le store grandit avec les écrans : chaque étape ajoute à `services/api.js` les endpoints et les étiquettes dont ses pages ont besoin.
+
+| Étape | Écrans et composants | State management : ce qui est ajouté au store | Impact sur le back-end | Vérification |
+|---|---|---|---|---|
+| 1. Socle et connexion | Vite avec le plugin React, coquille Blade sur `/app/*`, `app.jsx` et `<Provider>`, routeur, `AuthLayout`, `AppLayout`, `LoginPage` | Store unique (`store.js`) ; `api.js` avec `baseQuery` (adresse de l'API, en-tête JSON, 401 qui vide le cache) ; `getUser` (étiquette `User`), `login`, `logout` | Trait `TokenCookie` : le jeton est posé dans un cookie `HttpOnly` à la connexion et effacé à la déconnexion | Tests Pest du cookie ; tests Vitest de la connexion, de la déconnexion et du 401 ; dans le navigateur, cookie illisible par JavaScript |
+| 2. Notes et tags | `NotesPage`, `NoteForm` (création et modification), `NoteList`, `NoteItem`, `TagSelect`, `TagForm` | `getNotes`, `addNote`, `updateNote`, `deleteNote` (étiquette `Note`) ; `getTags`, `addTag` (étiquette `Tag`) ; invalidation seulement en cas de succès | Aucun : l'API était prête | Tests Vitest : liste, ajout, erreurs 422, modification, suppression, nouveau tag disponible aussitôt |
+| 3. Pages d'accès | `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `HomePage` | `register` (invalide `User`), `forgotPassword`, `resetPassword` | Aucun | Tests Vitest : inscription, e-mail déjà pris, demande de lien, réinitialisation |
+| 4. Réglages | `SettingsLayout`, `ProfilePage`, `PasswordPage`, `DeleteAccountForm`, `AppearancePage` ; composants communs `SubmitButton`, `StatusMessage`, `PageHeader` | `updateProfile` (invalide `User`), `updatePassword`, `deleteAccount` (vide le cache en cas de succès) ; le thème reste hors du store (`theme.js`) | Cookie effacé à la suppression du compte | Tests Vitest : profil, mauvais mot de passe, suppression du compte, thème |
+| 5. Bascule et nettoyage | Les pages React prennent les adresses d'origine (`/login`, `/dashboard`…) ; Livewire, Volt, Flux UI et les vues Blade sont supprimés | Rien de nouveau : le store est complet | `routes/web.php` sert la coquille pour toute adresse hors `/api`, `/docs` et `/up`, et garde la route `password.reset` pour le lien de l'e-mail | `FrontRoutesTest` ; parcours complet dans le navigateur sur les vraies adresses |
+| 6. Formulaires d'accès (retours du mentor) | `AuthLayout` dans une carte shadcn/ui ; `FormField`, `PasswordField` (bouton pour afficher le mot de passe), `PasswordStrength` ; les 4 pages d'accès passent à React Hook Form | Rien de nouveau dans le store : l'état d'un formulaire (valeurs, erreurs de saisie) reste dans sa page. Les règles Zod (`services/authSchemas.js`) et la robustesse (`services/passwordStrength.js`) vivent hors des composants | `Password::defaults()` exige une lettre et un chiffre (`AppServiceProvider`) : front et back appliquent la même règle | Tests Pest de la règle ; tests Vitest de la validation avant l'envoi et de la robustesse ; parcours dans le navigateur, en mode clair et sombre |
+
+**Pourquoi cet ordre :** la connexion d'abord, car toutes les autres pages en dépendent ; les notes ensuite, car c'est le cœur de l'application et l'écran qui utilise le plus le store ; les pages de compte et les réglages après ; la bascule en dernier, pour que l'application reste utilisable avec Livewire tant que React n'était pas complet. L'étape 6 a été ajoutée après la relecture du mentor.
 
 #### Ajouté
 
@@ -1201,7 +1282,9 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | `TextField`, `ErrorMessage`, `StatusMessage`, `SubmitButton`, `PageHeader` | Éléments réutilisés par tous les formulaires | Composants Flux, `@error`, `session('message')`, `action-message` | ✅ Fait |
 | `services/api.js`, `services/apiErrors.js`, `store/store.js` | Appels à l'API, cache, lecture des erreurs, store unique | Appels directs aux services depuis Livewire, propriétés publiques, événement `tagCreated` | ✅ Fait |
 | `services/theme.js` | Préférence clair / sombre | Objet `$flux.appearance` d'Alpine | ✅ Fait |
-| Trait `TokenCookie` + `TokenCookieApiTest`, `FrontRoutesTest`, 29 tests Vitest | Jeton du front web dans un cookie `HttpOnly` ; tests | Session de l'interface Livewire | ✅ Fait |
+| Composants shadcn/ui (`ui/components/ui/` : `card`, `input`, `label`, `button`), `FormField`, `PasswordField`, `PasswordStrength` | Pages d'accès dans une carte, champs avec erreur, affichage du mot de passe, barre de robustesse | Composants Flux UI (`flux:input viewable`, carte de connexion) | ✅ Fait |
+| `services/authSchemas.js` (Zod), `services/passwordStrength.js` (zxcvbn-ts) | Validation des formulaires d'accès avant l'envoi ; robustesse du mot de passe, chargée seulement sur l'inscription et la réinitialisation | Attributs `#[Validate]` des composants Volt (la règle reste aussi dans les Form Requests du back) | ✅ Fait |
+| Trait `TokenCookie` + `TokenCookieApiTest`, `FrontRoutesTest`, tests Vitest | Jeton du front web dans un cookie `HttpOnly` ; tests | Session de l'interface Livewire | ✅ Fait |
 
 #### Modifié
 
@@ -1211,6 +1294,9 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | `AuthController` (`login`, `register`, `logout`), `ProfileController` (`destroy`) | Pose et effacement du cookie `HttpOnly` ; le JSON garde `token` pour le mobile | ✅ Fait |
 | `vite.config.js`, `package.json` | Plugin React, entrée `app.jsx`, configuration de Vitest ; React, Redux Toolkit, React Router et outils de test ajoutés ; `axios` retiré (jamais utilisé : RTK Query appelle l'API avec `fetch`) et `autoprefixer` retiré (Tailwind 4 ajoute lui-même les préfixes, sans PostCSS) | ✅ Fait |
 | `resources/css/app.css` | Flux retiré, classe `.field` commune, Tailwind conservé | ✅ Fait |
+| `resources/css/app.css` (2) | Couleurs du thème shadcn/ui (variables CSS, mode clair et sombre) ; couleur de bordure par défaut prise dans ce thème | ✅ Fait |
+| `LoginPage`, `RegisterPage`, `ForgotPasswordPage`, `ResetPasswordPage`, `AuthLayout` | React Hook Form et Zod à la place de `FormData` ; les erreurs 422 du back sont placées sous les champs (`setError`) ; carte shadcn/ui | ✅ Fait |
+| `package.json` (2) | `react-hook-form`, `zod`, `@hookform/resolvers`, `@zxcvbn-ts/*`, composants shadcn/ui (`@radix-ui/react-label`, `@radix-ui/react-slot`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`) | ✅ Fait |
 | `.env.example` | `VITE_API_URL=/api/v1` : adresse de l'API lue dans la configuration, pas écrite en dur | ✅ Fait |
 | `app/Models/User.php`, `bootstrap/providers.php` | `initials()` et `VoltServiceProvider` retirés (ne servaient qu'à Livewire) | ✅ Fait |
 | `bootstrap/app.php` | `redirectGuestsTo('/login')` : Laravel ne cherche plus la route nommée `login` de Livewire, supprimée ; une requête à l'API sans jeton répond 401 et non 500 | ✅ Fait |
@@ -1274,6 +1360,10 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | Un composant React par élément d'interface identifié | Chaque vue Blade a eu un remplaçant nommé (section 4.2) : on savait à tout moment ce qui restait à migrer et ce qui pouvait être supprimé |
 | Pas de reprise des pages `verify-email` et `confirm-password` | Inactives dans l'application fournie (section 1.1) : aucune fonctionnalité réelle n'est perdue |
 | Tailwind conservé | Le style n'est pas l'objet de la refonte : les classes existantes ont été reprises dans le JSX |
+| shadcn/ui pour les pages d'accès | Bibliothèque de composants écrite en Tailwind : elle s'ajoute au style existant sans second système de style (MUI écartée pour cette raison). Les composants sont copiés dans le projet (`ui/components/ui/`), donc lisibles et modifiables ; ils remplacent la carte et les champs de Flux UI |
+| React Hook Form + Zod pour les formulaires d'accès | La bibliothèque gère les valeurs, les erreurs et l'envoi ; Zod décrit les règles une fois, avec les messages de Laravel. L'utilisateur voit l'erreur pendant la saisie et aucune requête inutile ne part. La validation du back reste la protection réelle : on ne fait pas confiance au navigateur, et l'application mobile passe aussi par l'API |
+| Robustesse du mot de passe avec zxcvbn-ts | Estimation reconnue (algorithme de Dropbox) : mots courants, suites, dates, motifs de clavier. Affichée à titre de conseil ; ses dictionnaires (environ 1,6 Mo) sont chargés à la demande, seulement sur l'inscription et la réinitialisation |
+| Même règle de mot de passe côté back et côté front | Le back exige une lettre et un chiffre (`Password::defaults()`), Zod applique la même règle avec les mêmes messages : le front n'annonce jamais « valide » un mot de passe que l'API refuserait |
 | Vitest + Testing Library | Outils standard avec Vite ; les tests passent par l'interface comme un utilisateur (champs, boutons) et vérifient la requête envoyée à l'API. happy-dom plutôt que jsdom, incompatible avec le `fetch` de Node 24 |
 | JWT dans un cookie `HttpOnly`, `Secure`, `SameSite=Strict` pour le front web | JavaScript ne peut pas lire le jeton, donc une faille XSS ne permet pas de le voler, et `SameSite` bloque la faille CSRF ; le front est servi depuis la même adresse que l'API. Le mobile garde l'en-tête Bearer, avec le même jeton et le même guard. Alternatives écartées : jeton dans le store ou dans `sessionStorage` (lisible par un script injecté) ; refresh token en cookie (plus de code côté back, inutile sur une seule adresse avec une session de 60 minutes) |
 
@@ -1287,3 +1377,63 @@ Ce plan a été appliqué lors de la refonte du back-end. Ordre réel : correcti
 | Composants d'affichage sans appel à l'API | Les appels et le cache sont centralisés dans `services/api.js` ; les composants de `ui/components/` ne reçoivent que des *props*, ce qui les rend simples à tester |
 | Dossiers `ui/`, `store/`, `services/` | Organisation proposée par l'énoncé, qui reprend la séparation affichage / état / échanges avec l'API de la section 2.10 ; deux fonctionnalités principales (notes et compte) ne justifient pas un découpage par feature |
 | React Router | Routeur standard de React : de vraies URL, des routes protégées et la lecture du jeton de réinitialisation dans l'URL |
+
+---
+
+## 6. Liaison entre le front-end et le back-end
+
+Le front React et le back Laravel ne partagent aucun code : ils communiquent uniquement par les 15 endpoints de l'API (section 3.b). Cette section relie les deux parties de la documentation : le chemin d'une requête à travers les couches des deux côtés, ce que chaque côté prend en charge, et les tests qui prouvent chaque endpoint.
+
+### 6.1 Une requête à travers toutes les couches
+
+Exemple : « Ajouter une note ». Le même chemin est dessiné dans le diagramme de séquence de la section 3.c (« Parcours complet d'une requête »).
+
+| # | Côté | Couche | Fichier | Ce qui se passe |
+|---|---|---|---|---|
+| 1 | Front | View | `ui/components/NoteForm.jsx` | Lit le formulaire à l'envoi et appelle `onSubmit({ text, tag_id })`, reçu en *props* |
+| 2 | Front | ViewModel | `ui/pages/NotesPage.jsx` | `onSubmit` est la fonction `addNote` fournie par `useAddNoteMutation()` |
+| 3 | Front | Model | `services/api.js` (RTK Query) | Envoie `POST /api/v1/notes` avec le corps en JSON ; le navigateur joint le cookie `HttpOnly` qui contient le JWT |
+| 4 | Back | Routes, middleware | `routes/api.php`, `auth:api` | Retrouve l'utilisateur à partir du jeton, sinon 401 |
+| 5 | Back | Form Request | `app/Http/Requests/NoteRequest.php` | `text` obligatoire, `tag_id` doit exister dans la table `tags`, sinon 422 |
+| 6 | Back | Contrôleur | `NoteController::store()` | Appelle `create()` de `NoteServiceInterface` avec l'utilisateur et les données validées |
+| 7 | Back | Service, modèle | `NoteService`, `Note` | Crée la note pour cet utilisateur : `INSERT INTO notes` dans SQLite |
+| 8 | Back | Resource, format | `NoteResource`, `ApiResponse` | Répond `201 { status, message, data: note }`, avec son tag et sans `user_id` |
+| 9 | Front | Model | `services/api.js` | Garde `data`, puis rend l'étiquette de cache `Note` périmée : `GET /api/v1/notes` est relancé (étapes 4 à 8) |
+| 10 | Front | ViewModel → View | `NotesPage` → `NoteList` | `useGetNotesQuery()` renvoie la nouvelle liste, `NoteList` l'affiche et `NoteForm` vide le formulaire |
+
+### 6.2 Ce que chaque côté prend en charge
+
+| Sujet | Front (React) | Back (Laravel) |
+|---|---|---|
+| Format des réponses | `baseQuery` (`services/api.js`) ne transmet aux pages que `data` ; `apiErrors.js` lit `data.errors` des réponses 422 | Trait `ApiResponse` et `ApiExceptionRenderer` : toujours `{ status, message, data }`, erreurs comprises |
+| Authentification | Ne manipule aucun jeton. Au démarrage, `getUser` (`GET /user`) dit si l'utilisateur est connecté ; un 401 vide le cache et renvoie vers `/login` | Guard JWT : lit le jeton dans l'en-tête Bearer ou dans le cookie `token`, posé et effacé par le trait `TokenCookie` ; `throttle` limite la connexion à 5 essais par minute |
+| Validation | Zod sur les pages d'accès (`authSchemas.js`), avec les messages de Laravel : l'erreur s'affiche avant tout envoi | Form Requests et `Password::defaults()` : c'est cette vérification qui fait foi, pour le web comme pour le mobile |
+| Erreurs de saisie (422) | Message affiché sous le champ concerné (`fieldErrors`, `showFieldErrors`) | Messages rangés par champ dans `data.errors` |
+| Règles métier | Aucune : le front affiche ce que l'API renvoie | Services : une note n'est lisible et modifiable que par son auteur (404 sinon), notes triées de la plus récente à la plus ancienne, notes supprimées avec le compte |
+| Données | Copie en mémoire dans le store (cache de RTK Query), rechargée grâce aux étiquettes `User`, `Note` et `Tag` | Base SQLite : la seule référence |
+
+### 6.3 Chaque endpoint est testé
+
+Trois niveaux de tests se complètent :
+
+- **Pest** (`tests/Feature/Api/`, 66 tests) : la vraie API sur une base SQLite en mémoire, recréée pour chaque test. Vérifie les codes HTTP, le JSON et la base de données.
+- **Vitest** (`resources/js/`, 31 tests) : le front avec une API simulée (`mockApi`). Vérifie la requête envoyée par chaque écran et l'affichage de la réponse, erreurs comprises.
+- **Bruno** (`docs/bruno/`, 23 requêtes, 33 assertions) : l'application réellement lancée, du login à la suppression du compte.
+
+| Endpoint (préfixe `/api/v1`) | Pest | Vitest | Bruno (n° de requête) |
+|---|---|---|---|
+| `POST /register` | `RegisterApiTest` : création, jeton valide, 422 (dont mot de passe trop faible) ; `TokenCookieApiTest` : cookie | `AccessPages` : création du compte, e-mail déjà pris | 15 |
+| `POST /login` | `AuthApiTest` : jeton, 422, champs requis, 429 au 6e essai ; `TokenCookieApiTest` : cookie `HttpOnly` et `SameSite=Strict` | `LoginPage` : succès, 422, 429 ; `api.test` : le jeton n'entre pas dans le store | 01 |
+| `POST /forgot-password` | `PasswordResetApiTest` : lien envoyé, même réponse pour un compte inconnu, 422 | `AccessPages` : même message dans les deux cas | 19 |
+| `POST /reset-password` | `PasswordResetApiTest` : jeton valide, jeton invalide, champs requis | `AccessPages` : jeton et e-mail lus dans le lien, jeton invalide | 20 |
+| `POST /logout` | `AuthApiTest` : jeton révoqué, 401 ; `TokenCookieApiTest` : cookie effacé | `AppLayout`, `api.test` : retour à la connexion, cache vidé | 14 |
+| `GET /user` | `AuthApiTest` : accès avec le jeton, 401 sans ; `TokenCookieApiTest` : le cookie seul suffit | `AppLayout` : utilisateur affiché ; `LoginPage` : visiteur renvoyé vers `/login` ; `api.test` : un 401 vide le cache | 02, 23 |
+| `PUT /user` | `ProfileApiTest` : modification, vérification de l'e-mail, e-mail déjà pris, 401 | `SettingsPages` : profil prérempli puis modifié | 16 |
+| `PUT /user/password` | `ProfileApiTest` : mot de passe actuel exigé, changement, 401 | `SettingsPages` : mauvais mot de passe actuel | 17, 18 |
+| `DELETE /user` | `ProfileApiTest` : mot de passe exigé, compte et notes supprimés, jeton révoqué, 401 ; `TokenCookieApiTest` : cookie effacé | `SettingsPages` : mauvais mot de passe, suppression puis retour à la connexion | 21, 22 |
+| `GET /notes` | `NoteApiTest` : seulement mes notes, plus récentes d'abord, avec leur tag, 401 | `NotesPage` : notes affichées avec leur tag | 06, 13 (sans jeton : 401) |
+| `POST /notes` | `NoteApiTest` : création, `user_id` envoyé ignoré, 422, 401 | `NotesPage` : ajout puis liste rechargée, erreurs sous les champs | 07, 08 |
+| `PUT /notes/{id}` | `NoteApiTest` : modification, 422, 404 pour la note d'un autre ou un id inconnu, 401 | `NotesPage` : modification | 09, 10 |
+| `DELETE /notes/{id}` | `NoteApiTest` : suppression, 404 pour la note d'un autre ou un id inconnu, 401 | `NotesPage` : suppression | 11, 12 |
+| `GET /tags` | `TagApiTest` : liste, 401 | `NotesPage` : tags proposés dans le formulaire de note, rechargés après un ajout | 03 |
+| `POST /tags` | `TagApiTest` : création, 422, nom unique en base, 401 | `NotesPage` : le nouveau tag est aussitôt proposé dans le formulaire de note | 04, 05 |

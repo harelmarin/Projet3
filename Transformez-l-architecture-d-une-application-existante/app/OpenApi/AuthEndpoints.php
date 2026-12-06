@@ -15,7 +15,7 @@ use OpenApi\Attributes as OA;
             properties: [
                 new OA\Property(property: 'name', type: 'string', maxLength: 255, example: 'Alice'),
                 new OA\Property(property: 'email', type: 'string', format: 'email', example: 'alice@example.com'),
-                new OA\Property(property: 'password', type: 'string', minLength: 8, example: 'password123'),
+                new OA\Property(property: 'password', type: 'string', minLength: 8, description: '8 caractères minimum, avec au moins une lettre et un chiffre', example: 'password123'),
                 new OA\Property(property: 'password_confirmation', type: 'string', example: 'password123'),
             ],
         ),
@@ -138,8 +138,8 @@ use OpenApi\Attributes as OA;
             properties: [
                 new OA\Property(property: 'token', type: 'string', description: 'Jeton présent dans le lien de l\'e-mail', example: '3f2a…'),
                 new OA\Property(property: 'email', type: 'string', format: 'email', example: 'test@example.com'),
-                new OA\Property(property: 'password', type: 'string', minLength: 8, example: 'new-password'),
-                new OA\Property(property: 'password_confirmation', type: 'string', example: 'new-password'),
+                new OA\Property(property: 'password', type: 'string', minLength: 8, description: '8 caractères minimum, avec au moins une lettre et un chiffre', example: 'new-password123'),
+                new OA\Property(property: 'password_confirmation', type: 'string', example: 'new-password123'),
             ],
         ),
     ),

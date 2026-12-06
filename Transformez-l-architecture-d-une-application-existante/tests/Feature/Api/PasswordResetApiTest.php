@@ -42,13 +42,13 @@ test('reset password changes the password with a valid token', function () {
     $this->postJson('/api/v1/reset-password', [
         'token' => $token,
         'email' => $user->email,
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'new-password123',
+        'password_confirmation' => 'new-password123',
     ])
         ->assertOk()
         ->assertExactJson(['status' => 'success', 'message' => 'Password reset.', 'data' => null]);
 
-    $this->postJson('/api/v1/login', ['email' => $user->email, 'password' => 'new-password'])->assertOk();
+    $this->postJson('/api/v1/login', ['email' => $user->email, 'password' => 'new-password123'])->assertOk();
     $this->postJson('/api/v1/login', ['email' => $user->email, 'password' => 'password'])->assertStatus(422);
 });
 
@@ -58,8 +58,8 @@ test('reset password with an invalid token is refused with 422', function () {
     $this->postJson('/api/v1/reset-password', [
         'token' => 'invalid-token',
         'email' => $user->email,
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'new-password123',
+        'password_confirmation' => 'new-password123',
     ])
         ->assertStatus(422)
         ->assertJsonPath('status', 'error')

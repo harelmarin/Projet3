@@ -11,6 +11,7 @@ use App\Services\NoteService;
 use App\Services\ProfileService;
 use App\Services\TagService;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -30,6 +31,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        Password::defaults(fn () => Password::min(8)->letters()->numbers());
     }
 }

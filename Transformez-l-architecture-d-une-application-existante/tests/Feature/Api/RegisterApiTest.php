@@ -50,4 +50,6 @@ test('register rejects invalid data with 422', function (array $payload, array $
     'email already used' => [['name' => 'A', 'email' => 'taken@example.com', 'password' => 'password123', 'password_confirmation' => 'password123'], ['email']],
     'password not confirmed' => [['name' => 'A', 'email' => 'a@example.com', 'password' => 'password123', 'password_confirmation' => 'other'], ['password']],
     'password too short' => [['name' => 'A', 'email' => 'a@example.com', 'password' => 'short', 'password_confirmation' => 'short'], ['password']],
+    'password without a number' => [['name' => 'A', 'email' => 'a@example.com', 'password' => 'passwordonly', 'password_confirmation' => 'passwordonly'], ['password']],
+    'password without a letter' => [['name' => 'A', 'email' => 'a@example.com', 'password' => '12345678', 'password_confirmation' => '12345678'], ['password']],
 ]);

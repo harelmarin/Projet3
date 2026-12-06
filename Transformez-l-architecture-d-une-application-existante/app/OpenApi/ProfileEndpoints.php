@@ -46,8 +46,8 @@ use OpenApi\Attributes as OA;
             required: ['current_password', 'password', 'password_confirmation'],
             properties: [
                 new OA\Property(property: 'current_password', type: 'string', example: 'password'),
-                new OA\Property(property: 'password', type: 'string', minLength: 8, example: 'new-password'),
-                new OA\Property(property: 'password_confirmation', type: 'string', example: 'new-password'),
+                new OA\Property(property: 'password', type: 'string', minLength: 8, description: '8 caractères minimum, avec au moins une lettre et un chiffre', example: 'new-password123'),
+                new OA\Property(property: 'password_confirmation', type: 'string', example: 'new-password123'),
             ],
         ),
     ),

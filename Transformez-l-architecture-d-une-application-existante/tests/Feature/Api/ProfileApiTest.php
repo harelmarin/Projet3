@@ -54,8 +54,8 @@ test('update password requires the current password', function () {
 
     $this->putJson('/api/v1/user/password', [
         'current_password' => 'wrong',
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'new-password123',
+        'password_confirmation' => 'new-password123',
     ])
         ->assertStatus(422)
         ->assertJsonValidationErrors(['current_password'], 'data.errors');
@@ -68,13 +68,13 @@ test('update password changes my password', function () {
 
     $this->putJson('/api/v1/user/password', [
         'current_password' => 'password',
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'new-password123',
+        'password_confirmation' => 'new-password123',
     ])
         ->assertOk()
         ->assertExactJson(['status' => 'success', 'message' => 'Password updated.', 'data' => null]);
 
-    expect(Hash::check('new-password', $this->user->fresh()->password))->toBeTrue();
+    expect(Hash::check('new-password123', $this->user->fresh()->password))->toBeTrue();
 });
 
 test('delete account requires my password', function () {
