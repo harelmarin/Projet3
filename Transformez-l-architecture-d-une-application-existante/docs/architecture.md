@@ -189,9 +189,9 @@ Une **règle métier** est propre à Renote et reste vraie quel que soit l'écra
 | `app/Livewire/TagForm.php` | `$rules` et `save()` (lignes 12-27) | Un tag a un nom unique de 50 caractères au plus | Événement `tagCreated`, message flash | `StoreTagRequest` et `TagService::create()` |
 | `livewire/auth/login.blade.php` (Volt) | `login()`, `ensureIsNotRateLimited()` | Connexion par e-mail et mot de passe, 5 essais au plus | Session, redirection | `AuthService::login()` et `throttle:5,1` |
 | `livewire/auth/register.blade.php` (Volt) | `register()` | Règles du compte, mot de passe haché, connexion directe | Redirection | `RegisterRequest` et `AuthService::register()` |
-| `livewire/auth/forgot-password`, `reset-password` (Volt) | `sendPasswordResetLink()`, `resetPassword()` | Lien de réinitialisation, nouveau mot de passe haché | Messages de session, redirection | Non repris : choix de périmètre (section 1.1) |
+| `livewire/auth/forgot-password`, `reset-password` (Volt) | `sendPasswordResetLink()`, `resetPassword()` | Lien de réinitialisation, nouveau mot de passe haché | Messages de session, redirection | Non repris : choix de périmètre (section 5.1) |
 | `livewire/settings/profile.blade.php` (Volt) | `updateProfileInformation()` | E-mail unique ; s'il change, il redevient non vérifié | Événement `profile-updated` | `UpdateProfileRequest` et `ProfileService::update()` |
-| `livewire/settings/password`, `delete-user-form` (Volt) | `updatePassword()`, `deleteUser()` | Mot de passe actuel exigé pour en changer ou pour supprimer le compte | Déconnexion, redirection | `ProfileService::updatePassword()`, `delete()` |
+| `livewire/settings/password`, `delete-user-form` (Volt) | `updatePassword()`, `deleteUser()` | Mot de passe actuel exigé pour en changer ou pour supprimer le compte | Remise à zéro des champs ; déconnexion et redirection après la suppression | `UpdatePasswordRequest` et `DeleteAccountRequest` (règle `current_password`), puis `ProfileService::updatePassword()` et `delete()` |
 
 Les autres fichiers PHP (routes, démarrage, gabarits, modèles, configuration, tests) ne contiennent pas de règle métier. C'est ce mélange qui donne le problème n°1 (section 2.4).
 
