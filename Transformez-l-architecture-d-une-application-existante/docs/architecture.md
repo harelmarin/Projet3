@@ -29,15 +29,6 @@ L'application d'origine était un **monolithe Laravel server-driven** : le serve
 
 Deux acteurs : le **visiteur** (non connecté), qui peut créer un compte ou se connecter, et l'**utilisateur connecté**, qui gère ses notes, les tags et son compte. Le périmètre de la refonte est un **choix** : l'API reprend les notes, les tags et les pages de compte utiles au quotidien (inscription, profil, mot de passe, suppression du compte).
 
-Quatre pages d'origine n'ont pas d'endpoint, volontairement :
-
-| Page d'origine | Pourquoi pas d'endpoint |
-|---|---|
-| Vérification de l'e-mail (`/verify-email`) | Désactivée dans l'application fournie : `User` n'implémente pas `MustVerifyEmail` (la ligne est commentée), le middleware `verified` ne bloque donc personne |
-| Confirmation du mot de passe (`/confirm-password`) | Inactive dans l'application fournie : aucune route n'utilise le middleware `password.confirm`, la page n'est donc jamais déclenchée. L'API redemande de toute façon le mot de passe dans `PUT /user/password` et `DELETE /user` |
-| Apparence (`/settings/appearance`) | Le thème clair ou sombre est un réglage du navigateur, sans appel au serveur : il est refait dans le front React (`AppearancePage`, préférence gardée dans le navigateur) |
-| Mot de passe oublié et réinitialisation (`/forgot-password`, `/reset-password`) | Choix de périmètre : la fonctionnalité dépend de l'envoi d'un e-mail, et l'application d'origine n'en envoyait aucun (`MAIL_MAILER=log` : le lien était seulement écrit dans le journal du serveur). La refonte se concentre sur les notes, les tags et le compte de l'utilisateur connecté. Évolution possible : brancher un vrai serveur d'e-mails, puis ajouter deux endpoints |
-
 #### Diagramme des cas d'usage
 
 ```mermaid
@@ -318,7 +309,7 @@ Une vue génère du **HTML dynamique** quand son contenu dépend de données lue
 | `welcome.blade.php` | `@auth`, `Route::has('login')` | Page d'accueil : liens différents selon que l'on est connecté ou non | Aucun : présence du jeton |
 | `partials/head.blade.php` | `$title`, `@vite`, `@fluxAppearance` | Rien à extraire : devient la vue Blade unique qui charge React | — |
 
-Vues non reprises : `verify-email` et `confirm-password` (inactives, section 1.1) ; `components/layouts/app/header.blade.php`, `layouts/auth/card.blade.php`, `layouts/auth/split.blade.php` et `placeholder-pattern.blade.php`, qui ne sont utilisés nulle part (code mort du starter kit).
+Vues non reprises : `verify-email` et `confirm-password` (inactives dans l'application fournie) ; `components/layouts/app/header.blade.php`, `layouts/auth/card.blade.php`, `layouts/auth/split.blade.php` et `placeholder-pattern.blade.php`, qui ne sont utilisés nulle part (code mort du starter kit).
 
 #### Chemin d'une action : « Ajouter une note » (avant la migration vers React)
 
@@ -1153,8 +1144,8 @@ Le front a été construit en six étapes, chacune vérifiée par ses tests avan
 |---|---|---|
 | `app/Livewire/*` (dont `Actions/Logout.php`), `resources/views/livewire/*` | Pages et composants React, `POST /api/v1/logout` | ✅ Fait |
 | `resources/views/components/*`, `partials/*`, `flux/*`, `dashboard.blade.php`, `welcome.blade.php` | Gabarits et composants React | ✅ Fait |
-| `routes/auth.php`, `VerifyEmailController`, pages `verify-email` et `confirm-password` | Rien : inactives dans l'application fournie (section 1.1) | ✅ Fait |
-| Pages Volt `forgot-password` et `reset-password`, puis leurs endpoints dans l'API et leurs pages React | Rien : choix de périmètre (section 1.1) | ✅ Fait |
+| `routes/auth.php`, `VerifyEmailController`, pages `verify-email` et `confirm-password` | Rien : inactives dans l'application fournie | ✅ Fait |
+| Pages Volt `forgot-password` et `reset-password`, puis leurs endpoints dans l'API et leurs pages React | Rien : choix de périmètre (section 5.1) | ✅ Fait |
 | Paquets `livewire/volt`, `livewire/flux` et `livewire/livewire` | — | ✅ Fait |
 | Tests des pages Livewire (`tests/Feature/Auth/*`, `Settings/*`, `DashboardTest`) | Tests de l'API (Pest) et du front (Vitest) | ✅ Fait |
 
