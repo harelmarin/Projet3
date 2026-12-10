@@ -1,22 +1,26 @@
 meta {
-  name: Forgot password
+  name: Delete account
   type: http
-  seq: 19
+  seq: 20
 }
 
-post {
-  url: {{baseUrl}}/forgot-password
+delete {
+  url: {{baseUrl}}/user
   body: json
-  auth: none
+  auth: bearer
 }
 
 headers {
   Accept: application/json
 }
 
+auth:bearer {
+  token: {{accountToken}}
+}
+
 body:json {
   {
-    "email": "{{newEmail}}"
+    "password": "new-password123"
   }
 }
 

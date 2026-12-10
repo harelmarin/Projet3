@@ -48,12 +48,6 @@ export const api = createApi({
                 dispatch(api.util.resetApiState());
             },
         }),
-        forgotPassword: builder.mutation({
-            query: (body) => ({ url: '/forgot-password', method: 'POST', body }),
-        }),
-        resetPassword: builder.mutation({
-            query: (body) => ({ url: '/reset-password', method: 'POST', body }),
-        }),
         updateProfile: builder.mutation({
             query: (profile) => ({ url: '/user', method: 'PUT', body: profile }),
             invalidatesTags: onSuccess('User'),
@@ -101,8 +95,6 @@ export const {
     useLoginMutation,
     useRegisterMutation,
     useLogoutMutation,
-    useForgotPasswordMutation,
-    useResetPasswordMutation,
     useUpdateProfileMutation,
     useUpdatePasswordMutation,
     useDeleteAccountMutation,

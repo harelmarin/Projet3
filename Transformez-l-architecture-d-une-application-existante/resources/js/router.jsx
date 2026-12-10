@@ -3,14 +3,12 @@ import AppLayout from './ui/layouts/AppLayout';
 import AuthLayout from './ui/layouts/AuthLayout';
 import SettingsLayout from './ui/layouts/SettingsLayout';
 import AppearancePage from './ui/pages/AppearancePage';
-import ForgotPasswordPage from './ui/pages/ForgotPasswordPage';
 import HomePage from './ui/pages/HomePage';
 import LoginPage from './ui/pages/LoginPage';
 import NotesPage from './ui/pages/NotesPage';
 import PasswordPage from './ui/pages/PasswordPage';
 import ProfilePage from './ui/pages/ProfilePage';
 import RegisterPage from './ui/pages/RegisterPage';
-import ResetPasswordPage from './ui/pages/ResetPasswordPage';
 
 export const routes = [
     { index: true, element: <HomePage /> },
@@ -19,8 +17,6 @@ export const routes = [
         children: [
             { path: 'login', element: <LoginPage /> },
             { path: 'register', element: <RegisterPage /> },
-            { path: 'forgot-password', element: <ForgotPasswordPage /> },
-            { path: 'reset-password/:token', element: <ResetPasswordPage /> },
         ],
     },
     {

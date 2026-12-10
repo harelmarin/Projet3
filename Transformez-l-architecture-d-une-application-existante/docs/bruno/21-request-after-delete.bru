@@ -1,12 +1,12 @@
 meta {
-  name: Delete account
+  name: Request after account deletion
   type: http
-  seq: 22
+  seq: 21
 }
 
-delete {
+get {
   url: {{baseUrl}}/user
-  body: json
+  body: none
   auth: bearer
 }
 
@@ -18,13 +18,6 @@ auth:bearer {
   token: {{accountToken}}
 }
 
-body:json {
-  {
-    "password": "new-password123"
-  }
-}
-
 assert {
-  res.status: eq 200
-  res.body.data: isNull
+  res.status: eq 401
 }

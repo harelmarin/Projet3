@@ -28,13 +28,3 @@ export const registerSchema = z
         password_confirmation: z.string(),
     })
     .refine(confirmed, confirmationError);
-
-export const forgotPasswordSchema = z.object({ email });
-
-export const resetPasswordSchema = z
-    .object({
-        email,
-        password: newPassword,
-        password_confirmation: z.string(),
-    })
-    .refine(confirmed, confirmationError);

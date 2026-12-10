@@ -3,7 +3,9 @@
 use App\Models\Note;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Contracts\NoteServiceInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 
 uses(RefreshDatabase::class);
 
@@ -135,3 +137,24 @@ test('an unknown or non numeric note id answers 404', function (string $id) {
     $this->deleteJson("/api/v1/notes/{$id}")->assertStatus(404)->assertJsonPath('status', 'error');
     $this->putJson("/api/v1/notes/{$id}", ['text' => 'x', 'tag_id' => $this->tag->id])->assertStatus(404);
 })->with(['999999', 'abc']);
+
+test('a method the route does not accept answers 405 in the common format', function () {
+    $this->actingAs($this->user, 'api');
+
+    $this->patchJson('/api/v1/notes')
+        ->assertStatus(405)
+        ->assertExactJson(['status' => 'error', 'message' => 'Method Not Allowed', 'data' => null]);
+});
+
+test('an unexpected error answers 500 without technical details and is logged', function () {
+    Log::spy();
+    $this->mock(NoteServiceInterface::class)
+        ->shouldReceive('listForUser')
+        ->andThrow(new RuntimeException('SQLSTATE[HY000]: database is locked'));
+    $this->actingAs($this->user, 'api');
+
+    $this->getJson('/api/v1/notes')
+        ->assertStatus(500)
+        ->assertExactJson(['status' => 'error', 'message' => 'Server error.', 'data' => null]);
+    Log::shouldHaveReceived('error')->once();
+});
